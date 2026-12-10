@@ -187,6 +187,30 @@
         return prefix + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     }
 
+    // Emojis 3D externos (Microsoft Fluent UI Emoji vía jsDelivr CDN)
+    const FLUENT_EMOJIS = {
+        pick: ['Pick', 'pick_3d.png', '⛏️'],
+        necktie: ['Necktie', 'necktie_3d.png', '👔'],
+        construction: ['Building construction', 'building_construction_3d.png', '🏗️'],
+        warning: ['Warning', 'warning_3d.png', '⚠️'],
+        page: ['Page facing up', 'page_facing_up_3d.png', '📄'],
+        eye: ['Eye', 'eye_3d.png', '👁️'],
+        chart: ['Bar chart', 'bar_chart_3d.png', '📊'],
+        plus: ['Plus', 'plus_3d.png', '➕'],
+        locked: ['Locked', 'locked_3d.png', '🔒'],
+        unlocked: ['Unlocked', 'unlocked_3d.png', '🔓'],
+        save: ['Floppy disk', 'floppy_disk_3d.png', '💾'],
+        cross: ['Cross mark', 'cross_mark_3d.png', '❌']
+    };
+
+    function emojiIcon(key, size = 20) {
+        const item = FLUENT_EMOJIS[key];
+        if (!item) return '';
+        const [folder, file, fallback] = item;
+        const src = `https://cdn.jsdelivr.net/gh/microsoft/fluentui-emoji@main/assets/${encodeURIComponent(folder)}/3D/${file}`;
+        return `<img src="${src}" alt="${fallback}" class="fluent-emoji" style="width:${size}px;height:${size}px;" loading="lazy" onerror="this.replaceWith(document.createTextNode('${fallback}'))">`;
+    }
+
     // Permisos (idénticos a config/auth.php)
     const perms = {
         isAdmin: (r) => ['Admin', 'Gerente', 'SubGerente'].includes(r),
@@ -533,7 +557,7 @@
         mc.innerHTML += `
             <div class="ph">
                 <div>
-                    <h1>⛏️ Dashboard MINSUR</h1>
+                    <h1>${emojiIcon('pick', 24)} Dashboard MINSUR</h1>
                     <p>Resumen de operaciones - Mina San Rafael</p>
                 </div>
             </div>
@@ -570,7 +594,7 @@
 
             <div class="two-col-grid">
                 <div class="card">
-                    <div class="card-hd"><span class="card-title">👔 Personal por Cargo</span></div>
+                    <div class="card-hd"><span class="card-title">${emojiIcon('necktie', 20)} Personal por Cargo</span></div>
                     <div class="card-body">
                         ${cargos.length ? cargos.map(([k, v]) => `
                             <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border-light);">
@@ -579,7 +603,7 @@
                     </div>
                 </div>
                 <div class="card">
-                    <div class="card-hd"><span class="card-title">🏗️ Personal por Área</span></div>
+                    <div class="card-hd"><span class="card-title">${emojiIcon('construction', 20)} Personal por Área</span></div>
                     <div class="card-body">
                         ${areas.length ? areas.map(([k, v]) => `
                             <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border-light);">
@@ -590,7 +614,7 @@
             </div>
 
             <div class="card" style="margin-bottom:20px;">
-                <div class="card-hd"><span class="card-title">⚠️ Incidencias por Gravedad</span></div>
+                <div class="card-hd"><span class="card-title">${emojiIcon('warning', 20)} Incidencias por Gravedad</span></div>
                 <div class="card-body">
                     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;">
                         ${grav.length ? grav.map(([k, v]) => {
@@ -606,7 +630,7 @@
 
             <div class="card">
                 <div class="card-hd">
-                    <span class="card-title">📄 Últimos Reportes</span>
+                    <span class="card-title">${emojiIcon('page', 20)} Últimos Reportes</span>
                     <button class="btn btn-outline btn-sm" id="dashVerTodos">Ver todos</button>
                 </div>
                 <div class="tbl-wrap">
@@ -622,7 +646,7 @@
                                     <td><strong>${u(r.supervisor)}</strong></td>
                                     <td><span class="bdg ${pc}">${u(r.prioridad)}</span></td>
                                     <td><span class="bdg ${ec}">${u(r.estado)}</span></td>
-                                    <td><button class="btn btn-outline btn-sm btn-icon" data-ver-rep="${r._id}">👁️</button></td>
+                                    <td><button class="btn btn-outline btn-sm btn-icon" data-ver-rep="${r._id}" title="Ver reporte">${emojiIcon('eye', 18)}</button></td>
                                 </tr>`;
                             }).join('')}
                         </tbody>
@@ -1007,7 +1031,7 @@
                     <svg id="svgAbanico" viewBox="0 0 1400 760" style="width:100%;height:auto;display:block;"></svg>
                 </div>
                 <div class="data-panel">
-                    <h3>📊 Datos del gráfico</h3>
+                    <h3>${emojiIcon('chart', 22)} Datos del gráfico</h3>
                     <div class="legend">
                         <span><i class="sw" style="background:#29ABE2"></i>Año</span>
                         <span><i class="sw" style="background:#173A64"></i>Total</span>
@@ -1590,8 +1614,8 @@
     function renderEmpleados(mc, db) {
         mc.innerHTML += `
             <div class="ph">
-                <div><h1>👔 Empleados</h1><p>Usuarios del sistema</p></div>
-                <button class="btn btn-primary" onclick="openModal('mEmp')">➕ Nuevo Empleado</button>
+                <div><h1>${emojiIcon('necktie', 24)} Empleados</h1><p>Usuarios del sistema</p></div>
+                <button class="btn btn-primary" onclick="openModal('mEmp')">${emojiIcon('plus', 17)} Nuevo Empleado</button>
             </div>
             <div class="card"><div class="tbl-wrap"><table>
                 <thead><tr><th>Empleado</th><th>Usuario</th><th>Email</th><th>Teléfono</th><th>Rol</th><th>Estado</th><th>Acciones</th></tr></thead>
@@ -1606,7 +1630,7 @@
                         <td>${u(e.contacto?.telefono || '—')}</td>
                         <td><span class="bdg bdg-blue">${u(e.rol)}</span></td>
                         <td><span class="bdg ${e.activo ? 'bdg-green' : 'bdg-gray'}">${e.activo ? 'Activo' : 'Inactivo'}</span></td>
-                        <td><button class="btn btn-ghost btn-sm" data-tog="${e._id}">${e.activo ? '🔒' : '🔓'}</button></td>
+                        <td><button class="btn btn-ghost btn-sm" data-tog="${e._id}" title="${e.activo ? 'Desactivar' : 'Activar'}">${emojiIcon(e.activo ? 'locked' : 'unlocked', 18)}</button></td>
                     </tr>`).join('')}
                 </tbody>
             </table></div></div>
@@ -1626,7 +1650,7 @@
                         </div></div>
                         <div class="modal-ft">
                             <button type="button" class="btn btn-outline" onclick="closeModal('mEmp')">Cancelar</button>
-                            <button type="submit" class="btn btn-primary">💾 Guardar</button>
+                            <button type="submit" class="btn btn-primary">${emojiIcon('save', 17)} Guardar</button>
                         </div>
                     </form>
                 </div>
@@ -1668,7 +1692,7 @@
         const db = loadData();
         const t = db.personal_mina.find(p => p.token_qr === token);
         if (!t) {
-            document.getElementById('app').innerHTML = `<div class="trab-wrap"><div class="card"><div class="card-body"><h2>❌ Acceso denegado</h2><p>Token QR no válido.</p><br><a href="#" class="btn btn-primary">Ir al Login</a></div></div></div>`;
+            document.getElementById('app').innerHTML = `<div class="trab-wrap"><div class="card"><div class="card-body"><h2>${emojiIcon('cross', 24)} Acceso denegado</h2><p>Token QR no válido.</p><br><a href="#" class="btn btn-primary">Ir al Login</a></div></div></div>`;
             return;
         }
         const reps = db.reportes_guardia.filter(r => (r.personal || []).some(p => p.nombre === t.nombre)).sort((a, b) => b.fecha.localeCompare(a.fecha));
