@@ -321,6 +321,9 @@
                         <span style="color:#64748b;margin:0 4px;">|</span>
                         Clave: <strong>123456</strong>
                     </div>
+                    <div class="login-author">
+                        <i class="fas fa-code"></i> Autor: <span>HENRY CCOARITE DUEÑAS</span>
+                    </div>
                 </div>
                 <div class="login-right">
                     <div class="login-icon-big">
