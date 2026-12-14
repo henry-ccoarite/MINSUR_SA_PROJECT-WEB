@@ -3,7 +3,10 @@
 <head>
     <meta charset="UTF-8"/>
     <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+    <meta name="theme-color" content="#0f172a"/>
     <title>MINSUR S.A. - Reportes de Guardia</title>
+    <link rel="icon" type="image/png" href="./assets/img/logo3.png">
+    <link rel="apple-touch-icon" href="./assets/img/logo3.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
@@ -377,7 +380,20 @@
             font-weight: 800; font-size: 20px; letter-spacing: 0.5px;
             padding: 12px 40px 12px 20px;
             clip-path: polygon(0 0, 92% 0, 100% 50%, 92% 100%, 0 100%);
-            margin-bottom: 8px;
+            margin-bottom: 14px;
+        }
+        .abanico-wrap {
+            max-width: 1050px;
+            margin: 0 auto;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+        #svgAbanico {
+            width: 100%;
+            height: auto;
+            max-width: none !important;
+            max-height: none !important;
+            display: block;
         }
         .meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px; margin-bottom: 24px; }
         .meta-card {
@@ -387,7 +403,8 @@
         .meta-card .number { font-size: 32px; font-weight: 700; color: var(--primary); }
         .meta-card .label { font-size: 13px; color: var(--text-2); }
         .data-panel { margin-top: 20px; border-top: 2px solid #eee; padding-top: 14px; }
-        .data-panel table { border-collapse: collapse; width: 100%; font-size: 12px; margin-bottom: 22px; }
+        .data-panel .tbl-wrap { margin-bottom: 14px; }
+        .data-panel table { border-collapse: collapse; width: 100%; font-size: 12px; margin-bottom: 8px; }
         .data-panel th, .data-panel td { border: 1px solid #e2e2e2; padding: 4px 6px; text-align: center; }
         .data-panel th { background: #173A64; color: #fff; font-weight: 600; font-size: 11px; }
         .data-panel td.rowhead { background: #f2f2f2; font-weight: 700; }
@@ -431,17 +448,107 @@
         .trab-header .foto { width: 70px; height: 70px; border-radius: 50%; object-fit: cover; border: 3px solid rgba(255,255,255,0.3); }
         .trab-header .avatar { width: 70px; height: 70px; border-radius: 50%; background: #e94560; display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 700; }
 
+        /* Filas dinámicas de formulario (Nuevo Reporte) */
+        .personal-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr 1fr;
+            gap: 10px;
+            padding: 12px;
+            background: var(--bg);
+            border-radius: 8px;
+            margin-bottom: 10px;
+            align-items: end;
+        }
+        .incidencia-row {
+            display: grid;
+            grid-template-columns: 1fr 2fr 1fr 1.5fr;
+            gap: 10px;
+            padding: 12px;
+            background: #fff8f8;
+            border-radius: 8px;
+            margin-bottom: 10px;
+            border: 1px solid #fee;
+            align-items: end;
+        }
+        .evidencia-ver-item {
+            width: 160px;
+            height: 160px;
+            border-radius: 8px;
+            overflow: hidden;
+            border: 1px solid var(--border);
+        }
+        .sb-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.55);
+            backdrop-filter: blur(2px);
+            z-index: 95;
+        }
+        .sb-backdrop.open { display: block; }
+        .topbar-chips { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
         @media (max-width: 992px) {
             .two-col-grid, .three-col-grid, .four-col-grid { grid-template-columns: 1fr 1fr; }
+            .personal-row, .incidencia-row { grid-template-columns: 1fr 1fr; }
         }
         @media (max-width: 768px) {
-            .login-container { flex-direction: column; max-width: 95%; }
+            body.login-mode { padding: 14px; align-items: flex-start; padding-top: 22px; }
+            .login-container { flex-direction: column; max-width: 100%; border-radius: 14px; }
+            .login-left { padding: 22px 18px; }
+            .login-left .logo .icon { width: 72px; height: 72px; }
             .login-right { display: none; }
-            .roles-grid { grid-template-columns: repeat(4, 1fr); }
+            .roles-grid { grid-template-columns: repeat(4, 1fr); gap: 6px; }
+            .roles-grid label { padding: 6px 4px; font-size: 9.5px; }
             .two-col-grid, .three-col-grid, .four-col-grid { grid-template-columns: 1fr; }
+            .sidebar { max-width: 82vw; }
+            .topbar { padding: 0 12px; gap: 8px; }
+            .topbar-menu-btn { display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; font-size: 18px; flex-shrink: 0; }
+            .topbar-title { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+            .topbar-chip { font-size: 10px; padding: 3px 8px; white-space: nowrap; }
+            .card { min-width: 0; }
+        }
+        @media (max-width: 640px) {
+            .content { padding: 14px 12px; }
+            .ph { flex-direction: column; align-items: flex-start; gap: 10px; margin-bottom: 16px; }
+            .ph h1 { font-size: 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+            .card-hd { flex-wrap: wrap; gap: 8px; padding: 14px; }
+            .card-body { padding: 14px; }
+            .fbar { flex-direction: column; align-items: stretch; gap: 10px; }
+            .fbar .fg { min-width: 100%; width: 100%; }
+            .personal-row, .incidencia-row { grid-template-columns: 1fr; }
+            .dash-grid, .kpi-grid, .meta-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+            .dash-card, .kpi-card, .meta-card { padding: 14px 10px; }
+            .dash-card .number, .kpi-card .kpi-number, .meta-card .number { font-size: 22px; }
+            .grafico-abanico { padding: 14px 12px; }
+            .grafico-abanico .banner { display: block; font-size: 13px; padding: 10px 14px; clip-path: none; border-radius: 8px; text-align: center; }
+            #svgAbanico { min-width: 540px; }
+            .chart-wrap { height: 200px; }
+            .evidencia-ver-item { width: calc(50% - 6px); height: auto; aspect-ratio: 1; }
+            .trab-header { padding: 18px; gap: 14px; }
+            .trab-header > div:last-child { margin-left: 0 !important; width: 100%; }
+            .qr-container { padding: 18px 12px; }
+            .qr-container .qr-box { padding: 14px; }
+            .qr-container .qr-box img { width: 170px; height: 170px; }
+            .modal { max-width: 100%; max-height: 92vh; }
+            .modal-hd, .modal-bd, .modal-ft { padding: 14px 16px; }
+            .modal-ft { flex-wrap: wrap; }
+            .modal-evidencias .modal-content { max-width: 96%; max-height: 90%; }
         }
         @media (max-width: 480px) {
+            body.login-mode { padding: 10px; padding-top: 16px; }
+            .login-left { padding: 18px 14px; }
+            .login-left .logo { gap: 10px; margin-bottom: 12px; }
+            .login-left .logo .icon { width: 58px; height: 58px; }
+            .login-left h2 { font-size: 18px; }
             .roles-grid { grid-template-columns: repeat(3, 1fr); }
+            .roles-grid label { padding: 7px 4px; font-size: 10px; }
+            .login-footer { line-height: 1.7; font-size: 11px; }
+            .topbar-chip-brand { display: none; }
+        }
+        @media (max-width: 360px) {
+            .dash-grid, .kpi-grid, .meta-grid { grid-template-columns: 1fr; }
+            .roles-grid { grid-template-columns: repeat(2, 1fr); }
         }
     </style>
 </head>

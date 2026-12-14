@@ -488,12 +488,13 @@
                         </a>
                     </div>
                 </aside>
+                <div class="sb-backdrop" id="sbBackdrop"></div>
                 <div class="main-w">
                     <header class="topbar">
-                        <button class="topbar-menu-btn" onclick="toggleSidebar()"><i class="fas fa-bars"></i></button>
+                        <button class="topbar-menu-btn" onclick="toggleSidebar()" aria-label="Menú"><i class="fas fa-bars"></i></button>
                         <div class="topbar-title">${u(pageTitles[state.view] || 'MINSUR S.A.')}</div>
-                        <div style="display:flex;align-items:center;gap:10px;">
-                            <span class="topbar-chip" style="background:#e94560;color:white;"><i class="fas fa-hard-hat"></i> MINSUR</span>
+                        <div class="topbar-chips">
+                            <span class="topbar-chip topbar-chip-brand" style="background:#e94560;color:white;"><i class="fas fa-hard-hat"></i> MINSUR</span>
                             <span class="topbar-chip"><i class="fas fa-user"></i> ${u(user.rol)}</span>
                         </div>
                     </header>
@@ -505,6 +506,7 @@
         document.querySelectorAll('[data-nav]').forEach(a => {
             a.addEventListener('click', () => {
                 document.getElementById('sidebar')?.classList.remove('open');
+                document.getElementById('sbBackdrop')?.classList.remove('open');
                 navigate(a.dataset.nav);
             });
         });
@@ -846,7 +848,7 @@
                         ${rep.imagenes.map(img => {
                             const src = img.startsWith('data:') ? img : `./uploads/minsur/${encodeURIComponent(img)}`;
                             const isVid = /\.(mp4|webm|ogg|mov)$/i.test(img);
-                            return `<div style="width:160px;height:160px;border-radius:8px;overflow:hidden;border:1px solid var(--border);">
+                            return `<div class="evidencia-ver-item">
                                 ${isVid ? `<video src="${src}" controls style="width:100%;height:100%;object-fit:cover;"></video>` : `<img src="${src}" style="width:100%;height:100%;object-fit:cover;">`}
                             </div>`;
                         }).join('')}
@@ -863,23 +865,23 @@
         const gravedades = ['Baja', 'Media', 'Alta', 'Crítica'];
 
         const personalRowHtml = () => `
-            <div class="personal-row" style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:10px;padding:12px;background:var(--bg);border-radius:8px;margin-bottom:10px;align-items:end;">
+            <div class="personal-row">
                 <div class="fg"><label>Personal</label><select name="p_id" class="fc" required><option value="">Seleccionar...</option>${activos.map(p => `<option value="${p._id}">${u(p.nombre)} - ${u(p.cargo)}</option>`).join('')}</select></div>
                 <div class="fg"><label>Actividad</label><select name="p_act" class="fc" required><option value="">Seleccionar...</option>${actividades.map(a => `<option value="${a}">${a}</option>`).join('')}</select></div>
                 <div class="fg"><label>Descripción</label><input type="text" name="p_desc" class="fc" placeholder="Qué hizo..."></div>
-                <div class="fg" style="display:flex;gap:8px;align-items:center;">
-                    <div style="flex:1;"><label>Incidencias</label><input type="text" name="p_inc" class="fc" placeholder="Ninguna"></div>
+                <div class="fg" style="display:flex;gap:8px;align-items:flex-end;">
+                    <div style="flex:1;min-width:0;"><label>Incidencias</label><input type="text" name="p_inc" class="fc" placeholder="Ninguna"></div>
                     <button type="button" class="btn btn-danger btn-sm btn-del-p"><i class="fas fa-times"></i></button>
                 </div>
             </div>`;
 
         const incRowHtml = () => `
-            <div class="incidencia-row" style="display:grid;grid-template-columns:1fr 2fr 1fr 1.5fr;gap:10px;padding:12px;background:#fff8f8;border-radius:8px;margin-bottom:10px;border:1px solid #fee;align-items:end;">
+            <div class="incidencia-row">
                 <div class="fg"><label>Tipo</label><select name="i_tipo" class="fc"><option value="">Seleccionar...</option>${tiposInc.map(t => `<option value="${t}">${t}</option>`).join('')}</select></div>
                 <div class="fg"><label>Descripción</label><input type="text" name="i_desc" class="fc" placeholder="Describe la incidencia..."></div>
                 <div class="fg"><label>Gravedad</label><select name="i_grav" class="fc">${gravedades.map(g => `<option value="${g}">${g}</option>`).join('')}</select></div>
-                <div class="fg" style="display:flex;gap:8px;align-items:center;">
-                    <div style="flex:1;"><label>Acción</label><input type="text" name="i_acc" class="fc" placeholder="Qué se hizo..."></div>
+                <div class="fg" style="display:flex;gap:8px;align-items:flex-end;">
+                    <div style="flex:1;min-width:0;"><label>Acción</label><input type="text" name="i_acc" class="fc" placeholder="Qué se hizo..."></div>
                     <button type="button" class="btn btn-danger btn-sm btn-del-i"><i class="fas fa-times"></i></button>
                 </div>
             </div>`;
@@ -1027,8 +1029,8 @@
             </div>
             <div class="grafico-abanico">
                 <div class="banner">DESEMPEÑO HISTÓRICO Y METAS DE SEGURIDAD Y SALUD</div>
-                <div style="max-width:1050px;margin:0 auto;">
-                    <svg id="svgAbanico" viewBox="0 0 1400 760" style="width:100%;height:auto;display:block;"></svg>
+                <div class="abanico-wrap">
+                    <svg id="svgAbanico" viewBox="0 0 1400 760"></svg>
                 </div>
                 <div class="data-panel">
                     <h3>${emojiIcon('chart', 22)} Datos del gráfico</h3>
@@ -1070,12 +1072,14 @@
         const dataTop = R0 + safeYears.length * RING_H;
         const headerR1 = dataTop + HEADER_H;
         const bannerR1 = headerR1 + BANNER_H;
+        const pad = 24;
+        svg.setAttribute('viewBox', `${CX - bannerR1 - pad} ${CY - bannerR1 - pad} ${(bannerR1 + pad) * 2} ${bannerR1 + pad + 32}`);
 
         [{ a0: 180, a1: 90, label: 'INCIDENTES POR GRAVEDAD' }, { a0: 90, a1: 0, label: 'INCIDENTES POR TIPO' }].forEach(b => {
             svg.appendChild(svgEl('path', { d: sectorPath(headerR1, bannerR1, b.a0, b.a1), fill: '#173A64' }));
             const id = 'bp_' + b.a0;
             defs.appendChild(svgEl('path', { d: arcPath(bannerR1 - BANNER_H / 2, b.a0 - 2, b.a1 + 2), id, fill: 'none' }));
-            const t = svgEl('text', { fill: '#fff', 'font-size': '24', 'font-weight': '800', 'letter-spacing': '1.5' });
+            const t = svgEl('text', { fill: '#fff', 'font-size': safeYears.length <= 1 ? '20' : '24', 'font-weight': '800', 'letter-spacing': '1.5' });
             const tp = svgEl('textPath', { href: '#' + id, startOffset: '50%', 'text-anchor': 'middle' });
             tp.textContent = b.label;
             t.appendChild(tp);
@@ -1111,19 +1115,19 @@
         drawSide('left', ['Año', 'Total', ...gravCols], 180, gravData);
         drawSide('right', ['Total', ...safeTipoCols], 90, tipoData);
 
-        const c1 = svgEl('text', { x: CX, y: CY - 100, 'text-anchor': 'middle', 'font-size': '48', 'font-weight': '900', fill: '#111' });
+        const c1 = svgEl('text', { x: CX, y: CY - 76, 'text-anchor': 'middle', 'font-size': '34', 'font-weight': '900', fill: '#111' });
         c1.textContent = 'VISIÓN'; svg.appendChild(c1);
-        const c2 = svgEl('text', { x: CX, y: CY - 40, 'text-anchor': 'middle', 'font-size': '48', 'font-weight': '900', fill: '#111' });
+        const c2 = svgEl('text', { x: CX, y: CY - 30, 'text-anchor': 'middle', 'font-size': '38', 'font-weight': '900', fill: '#111' });
         c2.textContent = 'ZERO'; svg.appendChild(c2);
-        svg.appendChild(svgEl('line', { x1: 40, y1: CY + 6, x2: CX * 2 - 40, y2: CY + 6, stroke: '#E2261C', 'stroke-width': 4 }));
+        svg.appendChild(svgEl('line', { x1: CX - bannerR1 - 14, y1: CY + 6, x2: CX + bannerR1 + 14, y2: CY + 6, stroke: '#E2261C', 'stroke-width': 4 }));
 
         const buildTbl = (title, cols, dataObj) => `
             <strong>${title}</strong>
-            <table><thead><tr><th>Año</th>${cols.map(c => `<th>${u(c)}</th>`).join('')}<th>Total</th></tr></thead>
+            <div class="tbl-wrap"><table><thead><tr><th>Año</th>${cols.map(c => `<th>${u(c)}</th>`).join('')}<th>Total</th></tr></thead>
             <tbody>${safeYears.map((yr, yi) => {
                 const tot = cols.reduce((s, c) => s + (dataObj[c]?.[yi] || 0), 0);
                 return `<tr><td class="rowhead">${yr}</td>${cols.map(c => `<td>${dataObj[c]?.[yi] || 0}</td>`).join('')}<td class="rowhead">${tot}</td></tr>`;
-            }).join('')}</tbody></table>`;
+            }).join('')}</tbody></table></div>`;
         document.getElementById('abanicoTables').innerHTML = buildTbl('Incidentes por Gravedad', gravCols, gravData) + buildTbl('Incidentes por Tipo', safeTipoCols, tipoData);
     }
 

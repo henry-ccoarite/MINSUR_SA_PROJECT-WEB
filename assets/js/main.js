@@ -4,13 +4,19 @@ const BASE = '';
 
 // Sidebar toggle
 function toggleSidebar() {
-    document.getElementById('sidebar').classList.toggle('open');
+    const sb = document.getElementById('sidebar');
+    const bd = document.getElementById('sbBackdrop');
+    if (!sb) return;
+    const isOpen = sb.classList.toggle('open');
+    if (bd) bd.classList.toggle('open', isOpen);
 }
 document.addEventListener('click', e => {
     const sb = document.getElementById('sidebar');
+    const bd = document.getElementById('sbBackdrop');
     const btn = document.querySelector('.topbar-menu-btn');
-    if (sb && !sb.contains(e.target) && btn && !btn.contains(e.target)) {
+    if (sb && ((bd && e.target === bd) || (!sb.contains(e.target) && (!btn || !btn.contains(e.target))))) {
         sb.classList.remove('open');
+        if (bd) bd.classList.remove('open');
     }
 });
 
