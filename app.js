@@ -2,6 +2,20 @@
 (function () {
     const STORAGE_KEY = 'minsur_gh_pages_v1';
     const SESSION_KEY = 'minsur_gh_session_v1';
+    const THEME_KEY = 'minsur_gh_theme_v1';
+
+    function applyTheme(theme) {
+        if (theme === 'dark') {
+            document.documentElement.setAttribute('data-theme', 'dark');
+        } else {
+            document.documentElement.removeAttribute('data-theme');
+        }
+        try { localStorage.setItem(THEME_KEY, theme); } catch (e) {}
+    }
+    function getTheme() {
+        try { return localStorage.getItem(THEME_KEY) || 'light'; } catch (e) { return 'light'; }
+    }
+    applyTheme(getTheme());
 
     const DEFAULT_DATA = {
         empleados: [
@@ -187,6 +201,40 @@
         return prefix + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     }
 
+    function personalFotoSrc(foto) {
+        if (!foto) return '';
+        return foto.startsWith('data:') ? foto : `./uploads/personal/${encodeURIComponent(foto)}`;
+    }
+
+    function evidenciaSrc(img) {
+        if (!img) return '';
+        return img.startsWith('data:') ? img : `./uploads/minsur/${encodeURIComponent(img)}`;
+    }
+
+    function compressImage(file, maxW = 1024, quality = 0.72) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onerror = () => reject(new Error('No se pudo leer el archivo'));
+            reader.onload = ev => {
+                const img = new Image();
+                img.onerror = () => reject(new Error('Archivo de imagen inválido'));
+                img.onload = () => {
+                    const scale = Math.min(1, maxW / img.width);
+                    const w = Math.round(img.width * scale);
+                    const h = Math.round(img.height * scale);
+                    const canvas = document.createElement('canvas');
+                    canvas.width = w;
+                    canvas.height = h;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, w, h);
+                    resolve(canvas.toDataURL('image/jpeg', quality));
+                };
+                img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+        });
+    }
+
     // Íconos vectoriales UI (Font Awesome) para encabezados, tarjetas y botones
     const UI_ICONS = {
         pick: { icon: 'fa-hard-hat', bg: '#eff6ff', color: '#1e40af', badge: true },
@@ -315,7 +363,10 @@
                         </div>
                         <div class="form-group">
                             <label><i class="fas fa-lock"></i> Contraseña</label>
-                            <input type="password" id="loginPass" placeholder="••••••••" value="123456" required>
+                            <div class="pass-wrap">
+                                <input type="password" id="loginPass" placeholder="••••••••" value="123456" required>
+                                <button type="button" class="pass-toggle" id="togglePass" title="Mostrar/ocultar contraseña" aria-label="Mostrar contraseña"><i class="fas fa-eye"></i></button>
+                            </div>
                         </div>
                         <div class="form-group">
                             <label><i class="fas fa-tag"></i> Selecciona tu rol</label>
@@ -333,7 +384,12 @@
                             <i class="fas fa-sign-in-alt"></i> Ingresar
                         </button>
                     </form>
-                    <div class="login-footer">
+                    <div class="demo-toggle-wrap">
+                        <button type="button" class="demo-toggle-btn" id="btnDemoToggle">
+                            <i class="fas fa-key"></i> Accesos de prueba
+                        </button>
+                    </div>
+                    <div class="login-footer collapsed" id="loginDemoBox">
                         <i class="fas fa-users"></i> Clic rápido:
                         <strong data-u="admin" data-r="Admin">admin</strong> |
                         <strong data-u="gerente" data-r="Gerente">gerente</strong> |
@@ -375,6 +431,19 @@
             }, { once: true });
         }
 
+        document.getElementById('togglePass')?.addEventListener('click', () => {
+            const inp = document.getElementById('loginPass');
+            const ico = document.querySelector('#togglePass i');
+            if (!inp) return;
+            const isPass = inp.type === 'password';
+            inp.type = isPass ? 'text' : 'password';
+            if (ico) ico.className = isPass ? 'fas fa-eye-slash' : 'fas fa-eye';
+        });
+
+        document.getElementById('btnDemoToggle')?.addEventListener('click', () => {
+            document.getElementById('loginDemoBox')?.classList.toggle('collapsed');
+        });
+
         document.querySelectorAll('.login-footer strong[data-u]').forEach(el => {
             el.addEventListener('click', () => {
                 document.getElementById('loginUser').value = el.dataset.u;
@@ -414,6 +483,7 @@
             dashboard: 'Dashboard - MINSUR',
             reportes: 'Reportes de Guardia',
             'reporte-nuevo': 'Nuevo Reporte de Guardia',
+            'reporte-editar': 'Editar Reporte de Guardia',
             'reporte-ver': 'Detalle de Reporte',
             seguridad: 'Seguridad - MINSUR',
             personal: 'Personal Mina',
@@ -475,6 +545,9 @@
                         ${perms.puedeGestionarEmpleados(r) ? `
                             <a href="javascript:void(0)" data-nav="empleados" class="sb-link ${state.view === 'empleados' ? 'active' : ''}">
                                 <i class="fas fa-user-cog"></i> <span>Empleados</span>
+                            </a>
+                            <a href="javascript:void(0)" id="btnOpenBackup" class="sb-link">
+                                <i class="fas fa-database"></i> <span>Respaldo / Datos</span>
                             </a>` : ''}
                     </nav>
                     <div class="sb-footer">
@@ -494,11 +567,31 @@
                         <button class="topbar-menu-btn" onclick="toggleSidebar()" aria-label="Menú"><i class="fas fa-bars"></i></button>
                         <div class="topbar-title">${u(pageTitles[state.view] || 'MINSUR S.A.')}</div>
                         <div class="topbar-chips">
+                            <button type="button" class="theme-btn" id="btnThemeToggle" title="Cambiar tema claro/oscuro" aria-label="Cambiar tema">
+                                <i class="fas ${getTheme() === 'dark' ? 'fa-sun' : 'fa-moon'}"></i>
+                            </button>
                             <span class="topbar-chip topbar-chip-brand" style="background:#e94560;color:white;"><i class="fas fa-hard-hat"></i> MINSUR</span>
                             <span class="topbar-chip"><i class="fas fa-user"></i> ${u(user.rol)}</span>
                         </div>
                     </header>
                     <main class="content" id="mainContent">${flashHtml}</main>
+                </div>
+            </div>
+            <div class="modal-ov" id="mBackup">
+                <div class="modal">
+                    <div class="modal-hd"><h3><i class="fas fa-database"></i> Respaldo de Datos</h3><button class="modal-cl" onclick="closeModal('mBackup')">✕</button></div>
+                    <div class="modal-bd">
+                        <p style="font-size:13px;color:var(--text-2);margin-bottom:14px;">Los registros se guardan localmente en este navegador. Exporta una copia en <code>.json</code> para respaldar o transferir tus datos a otro equipo o celular.</p>
+                        <div style="display:flex;flex-direction:column;gap:10px;">
+                            <button type="button" class="btn btn-primary" id="btnExportJson"><i class="fas fa-download"></i> Exportar respaldo (.json)</button>
+                            <label class="btn btn-outline" style="justify-content:center;cursor:pointer;">
+                                <i class="fas fa-upload"></i> Importar respaldo (.json)
+                                <input type="file" id="inpImportJson" accept=".json,application/json" style="display:none;">
+                            </label>
+                            <hr style="border:none;border-top:1px solid var(--border-light);margin:4px 0;">
+                            <button type="button" class="btn btn-danger" id="btnResetDemo"><i class="fas fa-undo"></i> Restaurar datos de demostración</button>
+                        </div>
+                    </div>
                 </div>
             </div>
         `;
@@ -509,6 +602,58 @@
                 document.getElementById('sbBackdrop')?.classList.remove('open');
                 navigate(a.dataset.nav);
             });
+        });
+
+        document.getElementById('btnThemeToggle')?.addEventListener('click', () => {
+            const next = getTheme() === 'dark' ? 'light' : 'dark';
+            applyTheme(next);
+            const ico = document.querySelector('#btnThemeToggle i');
+            if (ico) ico.className = next === 'dark' ? 'fas fa-sun' : 'fas fa-moon';
+        });
+
+        document.getElementById('btnOpenBackup')?.addEventListener('click', () => {
+            document.getElementById('sidebar')?.classList.remove('open');
+            document.getElementById('sbBackdrop')?.classList.remove('open');
+            openModal('mBackup');
+        });
+
+        document.getElementById('btnExportJson')?.addEventListener('click', () => {
+            const payload = JSON.stringify(loadData(), null, 2);
+            const blob = new Blob([payload], { type: 'application/json' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `minsur_respaldo_${new Date().toISOString().slice(0, 10)}.json`;
+            a.click();
+        });
+
+        document.getElementById('inpImportJson')?.addEventListener('change', e => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = ev => {
+                try {
+                    const parsed = JSON.parse(ev.target.result);
+                    if (!Array.isArray(parsed.empleados) || !Array.isArray(parsed.personal_mina) || !Array.isArray(parsed.reportes_guardia)) {
+                        alert('El archivo no tiene el formato válido de MINSUR.');
+                        return;
+                    }
+                    saveData(parsed);
+                    closeModal('mBackup');
+                    showFlash('Respaldo importado correctamente.');
+                    renderApp();
+                } catch (err) {
+                    alert('Error al leer el archivo JSON.');
+                }
+            };
+            reader.readAsText(file);
+        });
+
+        document.getElementById('btnResetDemo')?.addEventListener('click', () => {
+            if (!confirm('¿Restaurar todos los datos de demostración? Se perderán los cambios locales no exportados.')) return;
+            saveData(structuredClone(DEFAULT_DATA));
+            closeModal('mBackup');
+            showFlash('Datos de demostración restaurados.');
+            renderApp();
         });
 
         document.getElementById('btnLogout').addEventListener('click', () => {
@@ -522,7 +667,8 @@
         switch (state.view) {
             case 'dashboard': renderDashboard(mc, db); break;
             case 'reportes': renderReportes(mc, db); break;
-            case 'reporte-nuevo': renderReporteNuevo(mc, db, user); break;
+            case 'reporte-nuevo': renderReporteForm(mc, db, user, null); break;
+            case 'reporte-editar': renderReporteForm(mc, db, user, state.paramId); break;
             case 'reporte-ver': renderReporteVer(mc, db, state.paramId); break;
             case 'seguridad': renderSeguridad(mc, db); break;
             case 'personal': renderPersonal(mc, db); break;
@@ -736,7 +882,7 @@
                         <tbody>
                             ${lista.length ? lista.map(r => {
                                 const pc = { Baja: 'bdg-green', Media: 'bdg-yellow', Alta: 'bdg-orange', Crítica: 'bdg-red' }[r.prioridad || 'Media'] || 'bdg-gray';
-                                const ec = r.estado === 'Completado' ? 'bdg-green' : 'bdg-yellow';
+                                const ec = r.estado === 'Completado' ? 'bdg-green' : r.estado === 'Cancelado' ? 'bdg-red' : 'bdg-yellow';
                                 return `<tr>
                                     <td>${formatDateOnly(r.fecha)}</td>
                                     <td>${u(r.turno)}</td>
@@ -747,6 +893,7 @@
                                     <td><span class="bdg ${ec}">${u(r.estado || 'Pendiente')}</span></td>
                                     <td style="display:flex;gap:5px;">
                                         <button class="btn btn-outline btn-sm btn-icon" data-ver="${r._id}" title="Ver"><i class="fas fa-eye"></i></button>
+                                        <button class="btn btn-outline btn-sm btn-icon" data-edit-rep="${r._id}" title="Editar"><i class="fas fa-edit"></i></button>
                                         <button class="btn btn-danger btn-sm btn-icon" data-del="${r._id}" title="Eliminar"><i class="fas fa-trash-alt"></i></button>
                                     </td>
                                 </tr>`;
@@ -768,6 +915,7 @@
         });
         document.getElementById('btnLimpiarRep').addEventListener('click', () => { state.filtrosReportes = {}; renderApp(); });
         mc.querySelectorAll('[data-ver]').forEach(b => b.addEventListener('click', () => navigate('reporte-ver', b.dataset.ver)));
+        mc.querySelectorAll('[data-edit-rep]').forEach(b => b.addEventListener('click', () => navigate('reporte-editar', b.dataset.editRep)));
         mc.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => {
             if (!confirm('¿Eliminar este reporte?')) return;
             const d = loadData();
@@ -782,9 +930,22 @@
         const rep = db.reportes_guardia.find(r => r._id === id);
         if (!rep) { navigate('reportes'); return; }
         const pc = { Baja: 'bdg-green', Media: 'bdg-yellow', Alta: 'bdg-orange', Crítica: 'bdg-red' }[rep.prioridad || 'Media'] || 'bdg-gray';
-        const ec = rep.estado === 'Completado' ? 'bdg-green' : 'bdg-yellow';
+        const ec = rep.estado === 'Completado' ? 'bdg-green' : rep.estado === 'Cancelado' ? 'bdg-red' : 'bdg-yellow';
 
         mc.innerHTML += `
+            <div class="print-header">
+                <div class="ph-brand">
+                    <img src="./assets/img/logo3.png" alt="MINSUR S.A.">
+                    <div>
+                        <h2>MINSUR S.A. — UNIDAD MINERA SAN RAFAEL</h2>
+                        <p>REPORTE OFICIAL DE GUARDIA · ${formatDateOnly(rep.fecha)} · Turno ${u(rep.turno)}</p>
+                    </div>
+                </div>
+                <div style="text-align:right;font-size:11px;color:#475569;">
+                    <div><strong>Código:</strong> ${u(rep._id)}</div>
+                    <div><strong>Impreso:</strong> ${new Date().toLocaleDateString('es-PE')}</div>
+                </div>
+            </div>
             <div class="ph">
                 <div>
                     <a href="javascript:void(0)" id="backRep" style="font-size:13px;color:var(--text-2);"><i class="fas fa-arrow-left"></i> Reportes</a>
@@ -795,7 +956,8 @@
                     </h1>
                     <p><i class="fas fa-clock"></i> Turno: ${u(rep.turno)} | <i class="fas fa-user"></i> Supervisor: ${u(rep.supervisor)}</p>
                 </div>
-                <div style="display:flex;gap:8px;">
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <button class="btn btn-outline" id="btnEditRepV"><i class="fas fa-edit"></i> Editar</button>
                     <button class="btn btn-outline" onclick="window.print()"><i class="fas fa-print"></i> Imprimir / PDF</button>
                 </div>
             </div>
@@ -846,7 +1008,7 @@
                     <div class="card-hd"><span class="card-title"><i class="fas fa-camera"></i> Evidencias (${rep.imagenes.length})</span></div>
                     <div class="card-body" style="display:flex;flex-wrap:wrap;gap:12px;">
                         ${rep.imagenes.map(img => {
-                            const src = img.startsWith('data:') ? img : `./uploads/minsur/${encodeURIComponent(img)}`;
+                            const src = evidenciaSrc(img);
                             const isVid = /\.(mp4|webm|ogg|mov)$/i.test(img);
                             return `<div class="evidencia-ver-item">
                                 ${isVid ? `<video src="${src}" controls style="width:100%;height:100%;object-fit:cover;"></video>` : `<img src="${src}" style="width:100%;height:100%;object-fit:cover;">`}
@@ -854,43 +1016,57 @@
                         }).join('')}
                     </div>
                 </div>` : ''}
+            <div class="print-footer">
+                <div class="print-sign"><strong>${u(rep.supervisor)}</strong><br>Supervisor de Guardia</div>
+                <div class="print-sign"><strong>V°B° Jefatura</strong><br>MINSUR S.A. - Seguridad y Operaciones</div>
+            </div>
         `;
         document.getElementById('backRep').addEventListener('click', () => navigate('reportes'));
+        document.getElementById('btnEditRepV')?.addEventListener('click', () => navigate('reporte-editar', rep._id));
     }
 
-    function renderReporteNuevo(mc, db, user) {
+    function renderReporteForm(mc, db, user, editId) {
+        const rep = editId ? db.reportes_guardia.find(r => r._id === editId) : null;
         const activos = db.personal_mina.filter(p => p.activo);
         const actividades = ['Perforación', 'Voladura', 'Sostenimiento', 'Acarreo', 'Explotación', 'Mantenimiento', 'Seguridad', 'Ventilación', 'Desatado', 'Otro'];
         const tiposInc = ['Seguridad', 'Operacional', 'Ambiental', 'Mecánico', 'Personal', 'Otro'];
         const gravedades = ['Baja', 'Media', 'Alta', 'Crítica'];
+        const estados = ['Pendiente', 'Completado', 'Cancelado'];
+        let imagenesList = rep ? [...(rep.imagenes || [])] : [];
 
-        const personalRowHtml = () => `
+        const personalRowHtml = (row = null) => {
+            const matchPid = row?.personal_id || (row ? (db.personal_mina.find(x => x.nombre === row.nombre)?._id || '') : '');
+            return `
             <div class="personal-row">
-                <div class="fg"><label>Personal</label><select name="p_id" class="fc" required><option value="">Seleccionar...</option>${activos.map(p => `<option value="${p._id}">${u(p.nombre)} - ${u(p.cargo)}</option>`).join('')}</select></div>
-                <div class="fg"><label>Actividad</label><select name="p_act" class="fc" required><option value="">Seleccionar...</option>${actividades.map(a => `<option value="${a}">${a}</option>`).join('')}</select></div>
-                <div class="fg"><label>Descripción</label><input type="text" name="p_desc" class="fc" placeholder="Qué hizo..."></div>
+                <div class="fg"><label>Personal</label><select name="p_id" class="fc" required><option value="">Seleccionar...</option>${activos.map(p => `<option value="${p._id}" ${matchPid === p._id ? 'selected' : ''}>${u(p.nombre)} - ${u(p.cargo)}</option>`).join('')}</select></div>
+                <div class="fg"><label>Actividad</label><select name="p_act" class="fc" required><option value="">Seleccionar...</option>${actividades.map(a => `<option value="${a}" ${row?.actividad === a ? 'selected' : ''}>${a}</option>`).join('')}</select></div>
+                <div class="fg"><label>Descripción</label><input type="text" name="p_desc" class="fc" placeholder="Qué hizo..." value="${u(row?.descripcion || '')}"></div>
                 <div class="fg" style="display:flex;gap:8px;align-items:flex-end;">
-                    <div style="flex:1;min-width:0;"><label>Incidencias</label><input type="text" name="p_inc" class="fc" placeholder="Ninguna"></div>
+                    <div style="flex:1;min-width:0;"><label>Incidencias</label><input type="text" name="p_inc" class="fc" placeholder="Ninguna" value="${u(row?.incidencias || '')}"></div>
                     <button type="button" class="btn btn-danger btn-sm btn-del-p"><i class="fas fa-times"></i></button>
                 </div>
             </div>`;
+        };
 
-        const incRowHtml = () => `
+        const incRowHtml = (row = null) => `
             <div class="incidencia-row">
-                <div class="fg"><label>Tipo</label><select name="i_tipo" class="fc"><option value="">Seleccionar...</option>${tiposInc.map(t => `<option value="${t}">${t}</option>`).join('')}</select></div>
-                <div class="fg"><label>Descripción</label><input type="text" name="i_desc" class="fc" placeholder="Describe la incidencia..."></div>
-                <div class="fg"><label>Gravedad</label><select name="i_grav" class="fc">${gravedades.map(g => `<option value="${g}">${g}</option>`).join('')}</select></div>
+                <div class="fg"><label>Tipo</label><select name="i_tipo" class="fc"><option value="">Seleccionar...</option>${tiposInc.map(t => `<option value="${t}" ${row?.tipo === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+                <div class="fg"><label>Descripción</label><input type="text" name="i_desc" class="fc" placeholder="Describe la incidencia..." value="${u(row?.descripcion || '')}"></div>
+                <div class="fg"><label>Gravedad</label><select name="i_grav" class="fc">${gravedades.map(g => `<option value="${g}" ${(row?.gravedad || 'Baja') === g ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
                 <div class="fg" style="display:flex;gap:8px;align-items:flex-end;">
-                    <div style="flex:1;min-width:0;"><label>Acción</label><input type="text" name="i_acc" class="fc" placeholder="Qué se hizo..."></div>
+                    <div style="flex:1;min-width:0;"><label>Acción</label><input type="text" name="i_acc" class="fc" placeholder="Qué se hizo..." value="${u(row?.accion || '')}"></div>
                     <button type="button" class="btn btn-danger btn-sm btn-del-i"><i class="fas fa-times"></i></button>
                 </div>
             </div>`;
+
+        const pRowsHtml = (rep?.personal && rep.personal.length) ? rep.personal.map(r => personalRowHtml(r)).join('') : personalRowHtml();
+        const iRowsHtml = (rep?.incidencias_generales && rep.incidencias_generales.length) ? rep.incidencias_generales.map(r => incRowHtml(r)).join('') : incRowHtml();
 
         mc.innerHTML += `
             <div class="ph">
                 <div>
                     <a href="javascript:void(0)" id="backRepN" style="font-size:13px;color:var(--text-2);"><i class="fas fa-arrow-left"></i> Reportes</a>
-                    <h1 style="margin-top:4px;"><i class="fas fa-plus-circle"></i> Nuevo Reporte de Guardia</h1>
+                    <h1 style="margin-top:4px;"><i class="fas ${rep ? 'fa-edit' : 'fa-plus-circle'}"></i> ${rep ? 'Editar Reporte de Guardia' : 'Nuevo Reporte de Guardia'}</h1>
                 </div>
             </div>
             <form id="formNuevoRep">
@@ -898,30 +1074,76 @@
                     <div class="card-hd"><span class="card-title"><i class="fas fa-edit"></i> Datos de la Guardia</span></div>
                     <div class="card-body">
                         <div class="fgrid">
-                            <div class="fg"><label>Fecha *</label><input type="date" id="rFecha" class="fc" value="${new Date().toISOString().slice(0, 10)}" required></div>
-                            <div class="fg"><label>Turno *</label><select id="rTurno" class="fc" required><option value="">Seleccionar...</option><option value="06:00-14:00">06:00 - 14:00</option><option value="14:00-22:00">14:00 - 22:00</option><option value="22:00-06:00">22:00 - 06:00</option></select></div>
-                            <div class="fg"><label>Supervisor *</label><input type="text" id="rSup" class="fc" placeholder="Nombre del supervisor" required></div>
-                            <div class="fg"><label>Área</label><input type="text" id="rArea" class="fc" value="Mina San Rafael"></div>
-                            <div class="fg"><label>Prioridad</label><select id="rPrio" class="fc"><option value="Baja">Baja</option><option value="Media" selected>Media</option><option value="Alta">Alta</option><option value="Crítica">Crítica</option></select></div>
-                            <div class="fg span2"><label>Descripción *</label><textarea id="rDesc" class="fc" rows="3" required></textarea></div>
-                            <div class="fg span2"><label>Observaciones</label><textarea id="rObs" class="fc" rows="2"></textarea></div>
+                            <div class="fg"><label>Fecha *</label><input type="date" id="rFecha" class="fc" value="${u(rep?.fecha || new Date().toISOString().slice(0, 10))}" required></div>
+                            <div class="fg"><label>Turno *</label><select id="rTurno" class="fc" required><option value="">Seleccionar...</option>${['06:00-14:00','14:00-22:00','22:00-06:00'].map(t => `<option value="${t}" ${rep?.turno === t ? 'selected' : ''}>${t.replace('-', ' - ')}</option>`).join('')}</select></div>
+                            <div class="fg"><label>Supervisor *</label><input type="text" id="rSup" class="fc" placeholder="Nombre del supervisor" value="${u(rep?.supervisor || '')}" required></div>
+                            <div class="fg"><label>Área</label><input type="text" id="rArea" class="fc" value="${u(rep?.area || 'Mina San Rafael')}"></div>
+                            <div class="fg"><label>Prioridad</label><select id="rPrio" class="fc">${gravedades.map(p => `<option value="${p}" ${(rep?.prioridad || 'Media') === p ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
+                            <div class="fg"><label>Estado</label><select id="rEstado" class="fc">${estados.map(e => `<option value="${e}" ${(rep?.estado || 'Completado') === e ? 'selected' : ''}>${e}</option>`).join('')}</select></div>
+                            <div class="fg span2"><label>Descripción *</label><textarea id="rDesc" class="fc" rows="3" required>${u(rep?.descripcion || '')}</textarea></div>
+                            <div class="fg span2"><label>Observaciones</label><textarea id="rObs" class="fc" rows="2">${u(rep?.observaciones || '')}</textarea></div>
                         </div>
                     </div>
                 </div>
                 <div class="card" style="margin-top:16px;">
                     <div class="card-hd"><span class="card-title"><i class="fas fa-users"></i> Personal Asignado</span><button type="button" class="btn btn-outline btn-sm" id="addPRow"><i class="fas fa-plus"></i> Agregar Personal</button></div>
-                    <div class="card-body" id="pCont">${personalRowHtml()}</div>
+                    <div class="card-body" id="pCont">${pRowsHtml}</div>
                 </div>
                 <div class="card" style="margin-top:16px;">
                     <div class="card-hd"><span class="card-title"><i class="fas fa-exclamation-triangle"></i> Incidencias Generales</span><button type="button" class="btn btn-outline btn-sm" id="addIRow"><i class="fas fa-plus"></i> Agregar Incidencia</button></div>
-                    <div class="card-body" id="iCont">${incRowHtml()}</div>
+                    <div class="card-body" id="iCont">${iRowsHtml}</div>
+                </div>
+                <div class="card" style="margin-top:16px;">
+                    <div class="card-hd"><span class="card-title"><i class="fas fa-camera"></i> Evidencias Fotográficas</span></div>
+                    <div class="card-body">
+                        <label class="upload-zone" for="rImgs">
+                            <i class="fas fa-cloud-upload-alt"></i>
+                            <strong>Toca aquí para adjuntar fotos</strong> (cámara o galería)
+                            <div style="font-size:11px;color:var(--text-3);margin-top:2px;">Se comprimen automáticamente para guardado rápido</div>
+                        </label>
+                        <input type="file" id="rImgs" accept="image/*" multiple style="display:none;">
+                        <div class="ev-preview-grid" id="evPrevGrid"></div>
+                    </div>
                 </div>
                 <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;">
                     <button type="button" class="btn btn-outline" id="cancelRepN">Cancelar</button>
-                    <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> Guardar Reporte</button>
+                    <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> ${rep ? 'Actualizar Reporte' : 'Guardar Reporte'}</button>
                 </div>
             </form>
         `;
+
+        const renderEvPreviews = () => {
+            const grid = document.getElementById('evPrevGrid');
+            if (!grid) return;
+            grid.innerHTML = imagenesList.map((img, idx) => {
+                const src = evidenciaSrc(img);
+                const isVid = /\.(mp4|webm|ogg|mov)$/i.test(img);
+                return `<div class="ev-preview-item">
+                    ${isVid ? `<video src="${src}" muted style="width:100%;height:100%;object-fit:cover;"></video>` : `<img src="${src}" alt="Evidencia">`}
+                    <button type="button" class="ev-preview-del" data-del-ev="${idx}" title="Quitar"><i class="fas fa-times"></i></button>
+                </div>`;
+            }).join('');
+            grid.querySelectorAll('[data-del-ev]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    imagenesList.splice(parseInt(btn.dataset.delEv, 10), 1);
+                    renderEvPreviews();
+                });
+            });
+        };
+        renderEvPreviews();
+
+        document.getElementById('rImgs')?.addEventListener('change', async e => {
+            const files = Array.from(e.target.files || []);
+            for (const f of files) {
+                if (!f.type.startsWith('image/')) continue;
+                try {
+                    const dataUrl = await compressImage(f, 1000, 0.72);
+                    imagenesList.push(dataUrl);
+                } catch (err) {}
+            }
+            e.target.value = '';
+            renderEvPreviews();
+        });
 
         document.getElementById('backRepN').addEventListener('click', () => navigate('reportes'));
         document.getElementById('cancelRepN').addEventListener('click', () => navigate('reportes'));
@@ -965,10 +1187,10 @@
                     });
                 }
             });
-            d.reportes_guardia.unshift({
-                _id: genId('r'),
+            const obj = {
+                _id: rep ? rep._id : genId('r'),
                 fecha: document.getElementById('rFecha').value,
-                hora: new Date().toTimeString().slice(0, 5),
+                hora: rep ? rep.hora : new Date().toTimeString().slice(0, 5),
                 turno: document.getElementById('rTurno').value,
                 supervisor: document.getElementById('rSup').value.trim(),
                 area: document.getElementById('rArea').value.trim() || 'Mina San Rafael',
@@ -977,12 +1199,19 @@
                 observaciones: document.getElementById('rObs').value.trim(),
                 personal: pList,
                 incidencias_generales: iList,
-                imagenes: [],
-                estado: 'Completado',
-                created_by: user.nombre
-            });
+                imagenes: imagenesList,
+                estado: document.getElementById('rEstado').value,
+                created_by: rep ? rep.created_by : user.nombre
+            };
+            if (rep) {
+                const idx = d.reportes_guardia.findIndex(x => x._id === rep._id);
+                if (idx >= 0) d.reportes_guardia[idx] = obj;
+                showFlash('Reporte actualizado correctamente.');
+            } else {
+                d.reportes_guardia.unshift(obj);
+                showFlash('Reporte registrado correctamente.');
+            }
             saveData(d);
-            showFlash('Reporte registrado correctamente.');
             navigate('reportes');
         });
     }
@@ -1224,6 +1453,7 @@
         const cargos = ['Jefe de Guardia', 'Supervisor', 'Operador', 'Técnico', 'Ayudante', 'Seguridad', 'Mecánico', 'Electricista'];
         const areas = ['Operaciones', 'Explotación', 'Acarreo', 'Mantenimiento', 'Seguridad', 'Ventilación', 'Geomecánica'];
         const turnos = ['06:00-14:00', '14:00-22:00', '22:00-06:00'];
+        let currentFoto = p?.foto || '';
 
         mc.innerHTML += `
             <div class="ph"><div>
@@ -1232,6 +1462,19 @@
             </div></div>
             <form id="formPersonal">
                 <div class="card"><div class="card-hd"><span class="card-title">Datos Personales y Laborales</span></div><div class="card-body"><div class="fgrid">
+                    <div class="fg span2">
+                        <label>Foto de perfil</label>
+                        <div class="foto-upload-wrap">
+                            <div class="foto-preview-circle" id="pFotoPreview"></div>
+                            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                                <label class="btn btn-outline btn-sm" style="cursor:pointer;">
+                                    <i class="fas fa-camera"></i> Subir foto
+                                    <input type="file" id="pFotoInp" accept="image/*" style="display:none;">
+                                </label>
+                                <button type="button" class="btn btn-outline btn-sm" id="pFotoClear" style="display:none;"><i class="fas fa-trash-alt"></i> Quitar</button>
+                            </div>
+                        </div>
+                    </div>
                     <div class="fg"><label>DNI *</label><input type="text" id="pDni" class="fc" value="${u(p?.dni || '')}" required></div>
                     <div class="fg"><label>Nombre Completo *</label><input type="text" id="pNom" class="fc" value="${u(p?.nombre || '')}" required></div>
                     <div class="fg"><label>Cargo *</label><select id="pCar" class="fc" required><option value="">Seleccionar...</option>${cargos.map(c => `<option value="${c}" ${p?.cargo === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
@@ -1248,6 +1491,36 @@
                 </div>
             </form>
         `;
+
+        const renderFotoPrev = () => {
+            const box = document.getElementById('pFotoPreview');
+            const clr = document.getElementById('pFotoClear');
+            if (!box) return;
+            if (currentFoto) {
+                box.innerHTML = `<img src="${personalFotoSrc(currentFoto)}" style="width:100%;height:100%;object-fit:cover;">`;
+                if (clr) clr.style.display = 'inline-flex';
+            } else {
+                const ini = (document.getElementById('pNom')?.value || p?.nombre || '?').trim().charAt(0).toUpperCase() || '?';
+                box.textContent = ini;
+                if (clr) clr.style.display = 'none';
+            }
+        };
+        renderFotoPrev();
+
+        document.getElementById('pFotoInp')?.addEventListener('change', async e => {
+            const file = e.target.files?.[0];
+            if (!file || !file.type.startsWith('image/')) return;
+            try {
+                currentFoto = await compressImage(file, 420, 0.8);
+                renderFotoPrev();
+            } catch (err) {}
+            e.target.value = '';
+        });
+        document.getElementById('pFotoClear')?.addEventListener('click', () => {
+            currentFoto = '';
+            renderFotoPrev();
+        });
+
         document.getElementById('backP').addEventListener('click', () => navigate('personal'));
         document.getElementById('cancelP').addEventListener('click', () => navigate('personal'));
         document.getElementById('formPersonal').addEventListener('submit', e => {
@@ -1262,7 +1535,7 @@
                 especialidad: document.getElementById('pEsp').value.trim(),
                 turno_asignado: document.getElementById('pTur').value,
                 supervisor: p?.supervisor || 'Carlos Mendoza',
-                foto: p?.foto || '',
+                foto: currentFoto,
                 token_qr: p?.token_qr || ('tok_' + Date.now().toString(36)),
                 contacto: { telefono: document.getElementById('pTel').value.trim(), email: document.getElementById('pEmail').value.trim(), direccion: p?.contacto?.direccion || '' },
                 datos_personales: p?.datos_personales || { nacionalidad: 'Peruana' },
@@ -1288,7 +1561,7 @@
         mc.innerHTML += `
             <div class="ph">
                 <div style="display:flex;align-items:center;gap:16px;">
-                    ${p.foto ? `<img src="./uploads/personal/${encodeURIComponent(p.foto)}" style="width:76px;height:76px;border-radius:50%;object-fit:cover;border:3px solid var(--primary);">` : `<div style="width:76px;height:76px;border-radius:50%;background:var(--primary);color:white;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:700;">${u(p.nombre.charAt(0))}</div>`}
+                    ${p.foto ? `<img src="${personalFotoSrc(p.foto)}" style="width:76px;height:76px;border-radius:50%;object-fit:cover;border:3px solid var(--primary);">` : `<div style="width:76px;height:76px;border-radius:50%;background:var(--primary);color:white;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:700;">${u(p.nombre.charAt(0))}</div>`}
                     <div>
                         <a href="javascript:void(0)" id="backPV" style="font-size:13px;color:var(--text-2);"><i class="fas fa-arrow-left"></i> Personal</a>
                         <h1 style="margin-top:4px;">${u(p.nombre)}</h1>
@@ -1333,11 +1606,22 @@
                 <div class="url"><i class="fas fa-link"></i> ${u(qrUrl)}</div>
                 <div class="qr-actions">
                     <a href="https://api.qrserver.com/v1/create-qr-code/?size=500x500&data=${encodeURIComponent(qrUrl)}" target="_blank" class="btn btn-primary"><i class="fas fa-download"></i> Descargar QR</a>
+                    <button type="button" class="btn btn-outline" id="btnCopyQr"><i class="fas fa-copy"></i> Copiar enlace</button>
                     <a href="#trabajador=${encodeURIComponent(p.token_qr)}" class="btn btn-outline"><i class="fas fa-eye"></i> Ver mis reportes</a>
                 </div>
             </div></div>
         `;
         document.getElementById('backQR').addEventListener('click', () => navigate('personal'));
+        document.getElementById('btnCopyQr')?.addEventListener('click', async () => {
+            const btn = document.getElementById('btnCopyQr');
+            try {
+                await navigator.clipboard.writeText(qrUrl);
+                if (btn) btn.innerHTML = '<i class="fas fa-check"></i> ¡Copiado!';
+                setTimeout(() => { if (btn) btn.innerHTML = '<i class="fas fa-copy"></i> Copiar enlace'; }, 2000);
+            } catch (e) {
+                prompt('Copia este enlace:', qrUrl);
+            }
+        });
     }
 
     // ========================================================
@@ -1401,6 +1685,7 @@
         });
         document.getElementById('btnLimpiarInc').addEventListener('click', () => { state.filtrosIncidencias = {}; renderApp(); });
         mc.querySelectorAll('[data-ver]').forEach(b => b.addEventListener('click', () => navigate('reporte-ver', b.dataset.ver)));
+        mc.querySelectorAll('[data-edit-rep]').forEach(b => b.addEventListener('click', () => navigate('reporte-editar', b.dataset.editRep)));
     }
 
     function renderConsultas(mc, db) {
@@ -1468,6 +1753,7 @@
         });
         document.getElementById('btnLimpCon').addEventListener('click', () => { state.filtrosConsultas = {}; renderApp(); });
         mc.querySelectorAll('[data-ver]').forEach(b => b.addEventListener('click', () => navigate('reporte-ver', b.dataset.ver)));
+        mc.querySelectorAll('[data-edit-rep]').forEach(b => b.addEventListener('click', () => navigate('reporte-editar', b.dataset.editRep)));
     }
 
     // ========================================================
@@ -1537,7 +1823,7 @@
                 <div class="card-hd"><span class="card-title"><i class="fas fa-images"></i> Galería de Evidencias (${evidencias.length})</span><span style="font-size:12px;color:var(--text-3);">${pctEv}% reportes con evidencia</span></div>
                 <div class="card-body">
                     ${evidencias.length ? `<div class="evidencia-grid">${evidencias.map((ev, idx) => {
-                        const src = `./uploads/minsur/${encodeURIComponent(ev.img)}`;
+                        const src = evidenciaSrc(ev.img);
                         const isVid = /\.(mp4|webm|ogg|mov)$/i.test(ev.img);
                         return `<div class="evidencia-item" data-ev-idx="${idx}">
                             ${isVid ? `<video src="${src}" muted></video><div class="badge-archivos"><i class="fas fa-video"></i></div>` : `<img src="${src}"><div class="badge-archivos"><i class="fas fa-image"></i></div>`}
@@ -1582,7 +1868,7 @@
 
         mc.querySelectorAll('[data-ev-idx]').forEach(el => el.addEventListener('click', () => {
             const ev = evidencias[parseInt(el.dataset.evIdx, 10)];
-            const src = `./uploads/minsur/${encodeURIComponent(ev.img)}`;
+            const src = evidenciaSrc(ev.img);
             const isVid = /\.(mp4|webm|ogg|mov)$/i.test(ev.img);
             document.getElementById('evBody').innerHTML = isVid ? `<video src="${src}" controls autoplay></video>` : `<img src="${src}">`;
             document.getElementById('evInfo').innerHTML = `<strong>${u(ev.tipo)}</strong> · ${formatDateOnly(ev.fecha)} · ${u(ev.supervisor)}`;
@@ -1619,7 +1905,7 @@
         mc.innerHTML += `
             <div class="ph">
                 <div><h1>${uiIcon('empleados')} Empleados</h1><p>Usuarios del sistema</p></div>
-                <button class="btn btn-primary" onclick="openModal('mEmp')">${uiIcon('plus')} Nuevo Empleado</button>
+                <button class="btn btn-primary" id="btnNewEmp">${uiIcon('plus')} Nuevo Empleado</button>
             </div>
             <div class="card"><div class="tbl-wrap"><table>
                 <thead><tr><th>Empleado</th><th>Usuario</th><th>Email</th><th>Teléfono</th><th>Rol</th><th>Estado</th><th>Acciones</th></tr></thead>
@@ -1634,18 +1920,22 @@
                         <td>${u(e.contacto?.telefono || '—')}</td>
                         <td><span class="bdg bdg-blue">${u(e.rol)}</span></td>
                         <td><span class="bdg ${e.activo ? 'bdg-green' : 'bdg-gray'}">${e.activo ? 'Activo' : 'Inactivo'}</span></td>
-                        <td><button class="btn btn-ghost btn-sm" data-tog="${e._id}" title="${e.activo ? 'Desactivar' : 'Activar'}">${uiIcon(e.activo ? 'locked' : 'unlocked')}</button></td>
+                        <td style="display:flex;gap:4px;">
+                            <button class="btn btn-ghost btn-sm" data-edit-emp="${e._id}" title="Editar"><i class="fas fa-edit"></i></button>
+                            <button class="btn btn-ghost btn-sm" data-tog="${e._id}" title="${e.activo ? 'Desactivar' : 'Activar'}">${uiIcon(e.activo ? 'locked' : 'unlocked')}</button>
+                        </td>
                     </tr>`).join('')}
                 </tbody>
             </table></div></div>
             <div class="modal-ov" id="mEmp">
                 <div class="modal">
-                    <div class="modal-hd"><h3>Nuevo Empleado</h3><button class="modal-cl" onclick="closeModal('mEmp')">✕</button></div>
+                    <div class="modal-hd"><h3 id="mEmpTitle">Nuevo Empleado</h3><button class="modal-cl" onclick="closeModal('mEmp')">✕</button></div>
                     <form id="formEmp">
+                        <input type="hidden" id="eId">
                         <div class="modal-bd"><div class="fgrid">
                             <div class="fg span2"><label>Nombre completo *</label><input type="text" id="eNom" class="fc" required></div>
                             <div class="fg"><label>Usuario *</label><input type="text" id="eUsu" class="fc" required></div>
-                            <div class="fg"><label>Contraseña *</label><input type="password" id="ePas" class="fc" required></div>
+                            <div class="fg"><label id="ePasLbl">Contraseña *</label><input type="password" id="ePas" class="fc" placeholder="Nueva contraseña..."></div>
                             <div class="fg"><label>Email</label><input type="email" id="eMail" class="fc"></div>
                             <div class="fg"><label>Teléfono</label><input type="text" id="eTel" class="fc"></div>
                             <div class="fg span2"><label>Rol *</label><select id="eRol" class="fc" required>
@@ -1661,6 +1951,36 @@
             </div>
         `;
 
+        document.getElementById('btnNewEmp')?.addEventListener('click', () => {
+            document.getElementById('mEmpTitle').textContent = 'Nuevo Empleado';
+            document.getElementById('eId').value = '';
+            document.getElementById('eNom').value = '';
+            document.getElementById('eUsu').value = '';
+            document.getElementById('ePas').value = '';
+            document.getElementById('ePas').required = true;
+            document.getElementById('ePasLbl').textContent = 'Contraseña *';
+            document.getElementById('eMail').value = '';
+            document.getElementById('eTel').value = '';
+            document.getElementById('eRol').value = 'Admin';
+            openModal('mEmp');
+        });
+
+        mc.querySelectorAll('[data-edit-emp]').forEach(b => b.addEventListener('click', () => {
+            const emp = db.empleados.find(x => x._id === b.dataset.editEmp);
+            if (!emp) return;
+            document.getElementById('mEmpTitle').textContent = 'Editar Empleado';
+            document.getElementById('eId').value = emp._id;
+            document.getElementById('eNom').value = emp.nombre || '';
+            document.getElementById('eUsu').value = emp.usuario || '';
+            document.getElementById('ePas').value = '';
+            document.getElementById('ePas').required = false;
+            document.getElementById('ePasLbl').textContent = 'Nueva Contraseña (opcional)';
+            document.getElementById('eMail').value = emp.contacto?.email || '';
+            document.getElementById('eTel').value = emp.contacto?.telefono || '';
+            document.getElementById('eRol').value = emp.rol || 'Operador';
+            openModal('mEmp');
+        }));
+
         mc.querySelectorAll('[data-tog]').forEach(b => b.addEventListener('click', () => {
             const d = loadData();
             const emp = d.empleados.find(x => x._id === b.dataset.tog);
@@ -1672,18 +1992,32 @@
         document.getElementById('formEmp').addEventListener('submit', e => {
             e.preventDefault();
             const d = loadData();
-            d.empleados.push({
-                _id: genId('e'),
-                nombre: document.getElementById('eNom').value.trim(),
-                usuario: document.getElementById('eUsu').value.trim(),
-                password: document.getElementById('ePas').value.trim(),
-                rol: document.getElementById('eRol').value,
-                activo: true,
-                contacto: { email: document.getElementById('eMail').value.trim(), telefono: document.getElementById('eTel').value.trim() }
-            });
+            const editEmpId = document.getElementById('eId').value;
+            const pas = document.getElementById('ePas').value.trim();
+            if (editEmpId) {
+                const emp = d.empleados.find(x => x._id === editEmpId);
+                if (emp) {
+                    emp.nombre = document.getElementById('eNom').value.trim();
+                    emp.usuario = document.getElementById('eUsu').value.trim();
+                    if (pas) emp.password = pas;
+                    emp.rol = document.getElementById('eRol').value;
+                    emp.contacto = { email: document.getElementById('eMail').value.trim(), telefono: document.getElementById('eTel').value.trim() };
+                }
+                showFlash('Empleado actualizado correctamente.');
+            } else {
+                d.empleados.push({
+                    _id: genId('e'),
+                    nombre: document.getElementById('eNom').value.trim(),
+                    usuario: document.getElementById('eUsu').value.trim(),
+                    password: pas,
+                    rol: document.getElementById('eRol').value,
+                    activo: true,
+                    contacto: { email: document.getElementById('eMail').value.trim(), telefono: document.getElementById('eTel').value.trim() }
+                });
+                showFlash('Empleado registrado correctamente.');
+            }
             saveData(d);
             closeModal('mEmp');
-            showFlash('Empleado registrado correctamente.');
             renderApp();
         });
     }
@@ -1705,7 +2039,7 @@
         document.getElementById('app').innerHTML = `
             <div class="trab-wrap">
                 <div class="trab-header">
-                    ${t.foto ? `<img src="./uploads/personal/${encodeURIComponent(t.foto)}" class="foto">` : `<div class="avatar">${u(t.nombre.charAt(0))}</div>`}
+                    ${t.foto ? `<img src="${personalFotoSrc(t.foto)}" class="foto">` : `<div class="avatar">${u(t.nombre.charAt(0))}</div>`}
                     <div>
                         <h1 style="font-size:22px;">${u(t.nombre)}</h1>
                         <p style="opacity:.75;font-size:14px;">${u(t.cargo)} · ${u(t.area)}</p>
