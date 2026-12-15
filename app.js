@@ -161,7 +161,13 @@
     }
 
     function saveData(data) {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+            return true;
+        } catch (e) {
+            showFlash('Almacenamiento lleno: no se pudieron guardar los cambios. Reduce o elimina algunas fotos.', 'error');
+            return false;
+        }
     }
 
     function getSession() {
@@ -259,6 +265,16 @@
         return `<span class="ui-ico-badge" style="background:${cfg.bg};color:${cfg.color};"><i class="fas ${cfg.icon}"></i></span>`;
     }
 
+    function estadoBadgeClass(estado) {
+        if (estado === 'Completado') return 'bdg-green';
+        if (estado === 'Cancelado') return 'bdg-red';
+        return 'bdg-yellow';
+    }
+
+    function prioridadBadgeClass(prio) {
+        return { Baja: 'bdg-green', Media: 'bdg-yellow', Alta: 'bdg-orange', Crítica: 'bdg-red' }[prio || 'Media'] || 'bdg-gray';
+    }
+
     // Permisos (idénticos a config/auth.php)
     const perms = {
         isAdmin: (r) => ['Admin', 'Gerente', 'SubGerente'].includes(r),
@@ -267,7 +283,8 @@
         puedeVerIncidencias: (r) => ['Admin', 'Gerente', 'Jefe Guardia', 'Supervisor', 'Agente'].includes(r),
         puedeVerConsultas: (r) => ['Admin', 'Gerente', 'Jefe Guardia', 'Supervisor'].includes(r),
         puedeVerEstadisticas: (r) => ['Admin', 'Gerente', 'Jefe Guardia'].includes(r),
-        puedeGestionarEmpleados: (r) => r === 'Admin'
+        puedeGestionarEmpleados: (r) => r === 'Admin',
+        puedeEliminar: (r) => ['Admin', 'Gerente', 'Jefe Guardia', 'Supervisor'].includes(r)
     };
 
     let state = {
@@ -594,7 +611,38 @@
                     </div>
                 </div>
             </div>
+            <div class="modal-ov" id="mConfirm">
+                <div class="modal" style="max-width:420px;">
+                    <div class="modal-hd"><h3 id="mConfTitle">Confirmar acción</h3><button class="modal-cl" onclick="closeModal('mConfirm')">✕</button></div>
+                    <div class="modal-bd"><p id="mConfMsg" style="font-size:14px;color:var(--text-2);line-height:1.5;"></p></div>
+                    <div class="modal-ft">
+                        <button type="button" class="btn btn-outline" onclick="closeModal('mConfirm')">Cancelar</button>
+                        <button type="button" class="btn btn-danger" id="mConfOk"><i class="fas fa-check"></i> Confirmar</button>
+                    </div>
+                </div>
+            </div>
         `;
+
+        const showConfirm = (title, msg, onOk) => {
+            document.getElementById('mConfTitle').textContent = title;
+            document.getElementById('mConfMsg').textContent = msg;
+            const btn = document.getElementById('mConfOk');
+            const fresh = btn.cloneNode(true);
+            btn.parentNode.replaceChild(fresh, btn);
+            fresh.addEventListener('click', () => {
+                closeModal('mConfirm');
+                onOk();
+            });
+            openModal('mConfirm');
+        };
+
+        document.querySelectorAll('#mainContent .alert').forEach(a => {
+            setTimeout(() => {
+                a.style.transition = 'opacity .4s';
+                a.style.opacity = '0';
+                setTimeout(() => a.remove(), 400);
+            }, 4000);
+        });
 
         document.querySelectorAll('[data-nav]').forEach(a => {
             a.addEventListener('click', () => {
@@ -609,6 +657,7 @@
             applyTheme(next);
             const ico = document.querySelector('#btnThemeToggle i');
             if (ico) ico.className = next === 'dark' ? 'fas fa-sun' : 'fas fa-moon';
+            if (state.view === 'estadisticas') renderApp();
         });
 
         document.getElementById('btnOpenBackup')?.addEventListener('click', () => {
@@ -634,26 +683,31 @@
                 try {
                     const parsed = JSON.parse(ev.target.result);
                     if (!Array.isArray(parsed.empleados) || !Array.isArray(parsed.personal_mina) || !Array.isArray(parsed.reportes_guardia)) {
-                        alert('El archivo no tiene el formato válido de MINSUR.');
+                        closeModal('mBackup');
+                        showFlash('El archivo no tiene el formato válido de MINSUR.', 'error');
+                        renderApp();
                         return;
                     }
-                    saveData(parsed);
-                    closeModal('mBackup');
-                    showFlash('Respaldo importado correctamente.');
+                    if (saveData(parsed)) {
+                        closeModal('mBackup');
+                        showFlash('Respaldo importado correctamente.');
+                    }
                     renderApp();
                 } catch (err) {
-                    alert('Error al leer el archivo JSON.');
+                    closeModal('mBackup');
+                    showFlash('Error al leer el archivo JSON.', 'error');
+                    renderApp();
                 }
             };
             reader.readAsText(file);
         });
 
         document.getElementById('btnResetDemo')?.addEventListener('click', () => {
-            if (!confirm('¿Restaurar todos los datos de demostración? Se perderán los cambios locales no exportados.')) return;
-            saveData(structuredClone(DEFAULT_DATA));
             closeModal('mBackup');
-            showFlash('Datos de demostración restaurados.');
-            renderApp();
+            showConfirm('Restaurar datos', '¿Restaurar todos los datos de demostración? Se perderán los cambios locales no exportados.', () => {
+                if (saveData(structuredClone(DEFAULT_DATA))) showFlash('Datos de demostración restaurados.');
+                renderApp();
+            });
         });
 
         document.getElementById('btnLogout').addEventListener('click', () => {
@@ -665,29 +719,30 @@
         const db = loadData();
 
         switch (state.view) {
-            case 'dashboard': renderDashboard(mc, db); break;
-            case 'reportes': renderReportes(mc, db); break;
+            case 'dashboard': renderDashboard(mc, db, user); break;
+            case 'reportes': renderReportes(mc, db, user, showConfirm); break;
             case 'reporte-nuevo': renderReporteForm(mc, db, user, null); break;
             case 'reporte-editar': renderReporteForm(mc, db, user, state.paramId); break;
             case 'reporte-ver': renderReporteVer(mc, db, state.paramId); break;
             case 'seguridad': renderSeguridad(mc, db); break;
-            case 'personal': renderPersonal(mc, db); break;
-            case 'personal-nuevo': renderPersonalForm(mc, db, null); break;
-            case 'personal-editar': renderPersonalForm(mc, db, state.paramId); break;
-            case 'personal-ver': renderPersonalVer(mc, db, state.paramId); break;
-            case 'personal-qr': renderPersonalQR(mc, db, state.paramId); break;
-            case 'incidencias': renderIncidencias(mc, db); break;
-            case 'consultas': renderConsultas(mc, db); break;
-            case 'estadisticas': renderEstadisticas(mc, db); break;
-            case 'empleados': renderEmpleados(mc, db); break;
-            default: renderDashboard(mc, db);
+            case 'personal': if (perms.puedeVerPersonal(r)) renderPersonal(mc, db, user, showConfirm); else renderReportes(mc, db, user, showConfirm); break;
+            case 'personal-nuevo': if (perms.puedeVerPersonal(r)) renderPersonalForm(mc, db, null); else renderReportes(mc, db, user, showConfirm); break;
+            case 'personal-editar': if (perms.puedeVerPersonal(r)) renderPersonalForm(mc, db, state.paramId); else renderReportes(mc, db, user, showConfirm); break;
+            case 'personal-ver': if (perms.puedeVerPersonal(r)) renderPersonalVer(mc, db, state.paramId); else renderReportes(mc, db, user, showConfirm); break;
+            case 'personal-qr': if (perms.puedeVerPersonal(r)) renderPersonalQR(mc, db, state.paramId); else renderReportes(mc, db, user, showConfirm); break;
+            case 'incidencias': if (perms.puedeVerIncidencias(r)) renderIncidencias(mc, db); else renderReportes(mc, db, user, showConfirm); break;
+            case 'consultas': if (perms.puedeVerConsultas(r)) renderConsultas(mc, db); else renderReportes(mc, db, user, showConfirm); break;
+            case 'estadisticas': if (perms.puedeVerEstadisticas(r)) renderEstadisticas(mc, db); else renderReportes(mc, db, user, showConfirm); break;
+            case 'empleados': if (perms.puedeGestionarEmpleados(r)) renderEmpleados(mc, db, user); else renderReportes(mc, db, user, showConfirm); break;
+            default: renderDashboard(mc, db, user);
         }
     }
 
     // ========================================================
     // 1. DASHBOARD MINSUR
     // ========================================================
-    function renderDashboard(mc, db) {
+    function renderDashboard(mc, db, user) {
+        const rRol = user?.rol || '';
         const reportes = [...db.reportes_guardia].sort((a, b) => b.fecha.localeCompare(a.fecha));
         const personal = db.personal_mina;
         const activos = personal.filter(p => p.activo);
@@ -710,28 +765,28 @@
                 </div>
             </div>
             <div class="dash-grid">
-                <div class="dash-card blue">
+                <div class="dash-card blue clickable" data-go="reportes">
                     <div style="width:50px;height:50px;border-radius:50%;background:#dbeafe;display:flex;align-items:center;justify-content:center;margin:0 auto 8px;">
                         <i class="fas fa-clipboard-list" style="color:#1e40af;font-size:22px;"></i>
                     </div>
                     <div class="number">${reportes.length}</div>
                     <div class="label">Total Reportes</div>
                 </div>
-                <div class="dash-card green">
+                <div class="dash-card green ${perms.puedeVerPersonal(rRol) ? 'clickable' : ''}" ${perms.puedeVerPersonal(rRol) ? 'data-go="personal"' : ''}>
                     <div style="width:50px;height:50px;border-radius:50%;background:#dcfce7;display:flex;align-items:center;justify-content:center;margin:0 auto 8px;">
                         <i class="fas fa-users" style="color:#16a34a;font-size:22px;"></i>
                     </div>
                     <div class="number">${personal.length}</div>
                     <div class="label">Total Personal</div>
                 </div>
-                <div class="dash-card purple">
+                <div class="dash-card purple ${perms.puedeVerPersonal(rRol) ? 'clickable' : ''}" ${perms.puedeVerPersonal(rRol) ? 'data-go="personal"' : ''}>
                     <div style="width:50px;height:50px;border-radius:50%;background:#ede9fe;display:flex;align-items:center;justify-content:center;margin:0 auto 8px;">
                         <i class="fas fa-user-check" style="color:#7c3aed;font-size:22px;"></i>
                     </div>
                     <div class="number">${activos.length}</div>
                     <div class="label">Personal Activo</div>
                 </div>
-                <div class="dash-card red">
+                <div class="dash-card red ${perms.puedeVerIncidencias(rRol) ? 'clickable' : ''}" ${perms.puedeVerIncidencias(rRol) ? 'data-go="incidencias"' : ''}>
                     <div style="width:50px;height:50px;border-radius:50%;background:#fee2e2;display:flex;align-items:center;justify-content:center;margin:0 auto 8px;">
                         <i class="fas fa-exclamation-triangle" style="color:#dc2626;font-size:22px;"></i>
                     </div>
@@ -786,14 +841,14 @@
                         <thead><tr><th>Fecha</th><th>Turno</th><th>Supervisor</th><th>Prioridad</th><th>Estado</th><th></th></tr></thead>
                         <tbody>
                             ${reportes.slice(0, 5).map(r => {
-                                const pc = r.prioridad === 'Crítica' ? 'bdg-red' : r.prioridad === 'Alta' ? 'bdg-orange' : 'bdg-yellow';
-                                const ec = r.estado === 'Completado' ? 'bdg-green' : 'bdg-yellow';
+                                const pc = prioridadBadgeClass(r.prioridad);
+                                const ec = estadoBadgeClass(r.estado);
                                 return `<tr>
                                     <td>${formatDateOnly(r.fecha)}</td>
                                     <td>${u(r.turno)}</td>
                                     <td><strong>${u(r.supervisor)}</strong></td>
-                                    <td><span class="bdg ${pc}">${u(r.prioridad)}</span></td>
-                                    <td><span class="bdg ${ec}">${u(r.estado)}</span></td>
+                                    <td><span class="bdg ${pc}">${u(r.prioridad || 'Media')}</span></td>
+                                    <td><span class="bdg ${ec}">${u(r.estado || 'Pendiente')}</span></td>
                                     <td><button class="btn btn-outline btn-sm btn-icon" data-ver-rep="${r._id}" title="Ver reporte">${uiIcon('eye')}</button></td>
                                 </tr>`;
                             }).join('')}
@@ -802,6 +857,7 @@
                 </div>
             </div>
         `;
+        mc.querySelectorAll('[data-go]').forEach(c => c.addEventListener('click', () => navigate(c.dataset.go)));
         document.getElementById('dashVerTodos')?.addEventListener('click', () => navigate('reportes'));
         mc.querySelectorAll('[data-ver-rep]').forEach(b => b.addEventListener('click', () => navigate('reporte-ver', b.dataset.verRep)));
     }
@@ -824,8 +880,9 @@
         a.click();
     }
 
-    function renderReportes(mc, db) {
+    function renderReportes(mc, db, user, showConfirm) {
         const f = state.filtrosReportes;
+        const canDel = perms.puedeEliminar(user?.rol || '');
         const lista = [...db.reportes_guardia]
             .filter(r => {
                 if (f.buscar && !((r.descripcion || '').toLowerCase().includes(f.buscar.toLowerCase()) || (r.observaciones || '').toLowerCase().includes(f.buscar.toLowerCase()))) return false;
@@ -881,8 +938,8 @@
                         </tr></thead>
                         <tbody>
                             ${lista.length ? lista.map(r => {
-                                const pc = { Baja: 'bdg-green', Media: 'bdg-yellow', Alta: 'bdg-orange', Crítica: 'bdg-red' }[r.prioridad || 'Media'] || 'bdg-gray';
-                                const ec = r.estado === 'Completado' ? 'bdg-green' : r.estado === 'Cancelado' ? 'bdg-red' : 'bdg-yellow';
+                                const pc = prioridadBadgeClass(r.prioridad);
+                                const ec = estadoBadgeClass(r.estado);
                                 return `<tr>
                                     <td>${formatDateOnly(r.fecha)}</td>
                                     <td>${u(r.turno)}</td>
@@ -894,7 +951,7 @@
                                     <td style="display:flex;gap:5px;">
                                         <button class="btn btn-outline btn-sm btn-icon" data-ver="${r._id}" title="Ver"><i class="fas fa-eye"></i></button>
                                         <button class="btn btn-outline btn-sm btn-icon" data-edit-rep="${r._id}" title="Editar"><i class="fas fa-edit"></i></button>
-                                        <button class="btn btn-danger btn-sm btn-icon" data-del="${r._id}" title="Eliminar"><i class="fas fa-trash-alt"></i></button>
+                                        ${canDel ? `<button class="btn btn-danger btn-sm btn-icon" data-del="${r._id}" title="Eliminar"><i class="fas fa-trash-alt"></i></button>` : ''}
                                     </td>
                                 </tr>`;
                             }).join('') : `<tr><td colspan="8" style="text-align:center;padding:30px;color:var(--text-3);"><i class="fas fa-inbox"></i> No hay reportes registrados</td></tr>`}
@@ -917,12 +974,12 @@
         mc.querySelectorAll('[data-ver]').forEach(b => b.addEventListener('click', () => navigate('reporte-ver', b.dataset.ver)));
         mc.querySelectorAll('[data-edit-rep]').forEach(b => b.addEventListener('click', () => navigate('reporte-editar', b.dataset.editRep)));
         mc.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => {
-            if (!confirm('¿Eliminar este reporte?')) return;
-            const d = loadData();
-            d.reportes_guardia = d.reportes_guardia.filter(x => x._id !== b.dataset.del);
-            saveData(d);
-            showFlash('Reporte eliminado correctamente.');
-            renderApp();
+            showConfirm('Eliminar reporte', '¿Seguro que deseas eliminar este reporte de guardia? Esta acción no se puede deshacer.', () => {
+                const d = loadData();
+                d.reportes_guardia = d.reportes_guardia.filter(x => x._id !== b.dataset.del);
+                if (saveData(d)) showFlash('Reporte eliminado correctamente.');
+                renderApp();
+            });
         }));
     }
 
@@ -1007,13 +1064,20 @@
                 <div class="card" style="margin-bottom:20px;">
                     <div class="card-hd"><span class="card-title"><i class="fas fa-camera"></i> Evidencias (${rep.imagenes.length})</span></div>
                     <div class="card-body" style="display:flex;flex-wrap:wrap;gap:12px;">
-                        ${rep.imagenes.map(img => {
+                        ${rep.imagenes.map((img, idx) => {
                             const src = evidenciaSrc(img);
                             const isVid = /\.(mp4|webm|ogg|mov)$/i.test(img);
-                            return `<div class="evidencia-ver-item">
-                                ${isVid ? `<video src="${src}" controls style="width:100%;height:100%;object-fit:cover;"></video>` : `<img src="${src}" style="width:100%;height:100%;object-fit:cover;">`}
+                            return `<div class="evidencia-ver-item" data-rep-ev="${idx}" title="Toca para ampliar">
+                                ${isVid ? `<video src="${src}" muted style="width:100%;height:100%;object-fit:cover;"></video>` : `<img src="${src}" style="width:100%;height:100%;object-fit:cover;">`}
                             </div>`;
                         }).join('')}
+                    </div>
+                </div>
+                <div class="modal-evidencias" id="modalEvVer">
+                    <div class="modal-content">
+                        <button class="close-modal" id="closeEvVer"><i class="fas fa-times"></i></button>
+                        <div id="evVerBody"></div>
+                        <div class="info-modal" id="evVerInfo"></div>
                     </div>
                 </div>` : ''}
             <div class="print-footer">
@@ -1023,6 +1087,24 @@
         `;
         document.getElementById('backRep').addEventListener('click', () => navigate('reportes'));
         document.getElementById('btnEditRepV')?.addEventListener('click', () => navigate('reporte-editar', rep._id));
+        mc.querySelectorAll('[data-rep-ev]').forEach(el => el.addEventListener('click', () => {
+            const img = rep.imagenes[parseInt(el.dataset.repEv, 10)];
+            const src = evidenciaSrc(img);
+            const isVid = /\.(mp4|webm|ogg|mov)$/i.test(img);
+            document.getElementById('evVerBody').innerHTML = isVid ? `<video src="${src}" controls autoplay></video>` : `<img src="${src}">`;
+            document.getElementById('evVerInfo').innerHTML = `<strong>Evidencia</strong> · ${formatDateOnly(rep.fecha)} · ${u(rep.supervisor)}`;
+            document.getElementById('modalEvVer').classList.add('active');
+        }));
+        document.getElementById('closeEvVer')?.addEventListener('click', () => {
+            document.getElementById('modalEvVer').classList.remove('active');
+            document.getElementById('evVerBody').innerHTML = '';
+        });
+        document.getElementById('modalEvVer')?.addEventListener('click', e => {
+            if (e.target.id === 'modalEvVer') {
+                e.target.classList.remove('active');
+                document.getElementById('evVerBody').innerHTML = '';
+            }
+        });
     }
 
     function renderReporteForm(mc, db, user, editId) {
@@ -1363,8 +1445,9 @@
     // ========================================================
     // 4. PERSONAL MINA
     // ========================================================
-    function renderPersonal(mc, db) {
+    function renderPersonal(mc, db, user, showConfirm) {
         const f = state.filtrosPersonal;
+        const canDel = perms.puedeEliminar(user?.rol || '');
         const lista = [...db.personal_mina]
             .filter(p => {
                 if (f.area && p.area !== f.area) return false;
@@ -1408,7 +1491,7 @@
                 <tbody>
                     ${lista.length ? lista.map(p => `<tr>
                         <td><div style="display:flex;align-items:center;gap:10px;">
-                            ${p.foto ? `<img src="${p.foto.startsWith('data:') ? p.foto : './uploads/personal/' + encodeURIComponent(p.foto)}" style="width:35px;height:35px;border-radius:50%;object-fit:cover;border:2px solid var(--border);">` : `<div style="width:35px;height:35px;border-radius:50%;background:var(--primary);color:white;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;">${u(p.nombre.charAt(0).toUpperCase())}</div>`}
+                            ${p.foto ? `<img src="${personalFotoSrc(p.foto)}" style="width:35px;height:35px;border-radius:50%;object-fit:cover;border:2px solid var(--border);">` : `<div style="width:35px;height:35px;border-radius:50%;background:var(--primary);color:white;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;">${u(p.nombre.charAt(0).toUpperCase())}</div>`}
                             <strong>${u(p.nombre)}</strong>
                         </div></td>
                         <td>${u(p.dni)}</td>
@@ -1418,9 +1501,9 @@
                         <td><span class="bdg ${p.activo ? 'bdg-green' : 'bdg-gray'}">${p.activo ? 'Activo' : 'Inactivo'}</span></td>
                         <td><button class="btn btn-outline btn-sm btn-icon" data-qr="${p._id}" title="Ver QR"><i class="fas fa-qrcode"></i></button></td>
                         <td style="display:flex;gap:5px;">
-                            <button class="btn btn-outline btn-sm btn-icon" data-ver="${p._id}"><i class="fas fa-eye"></i></button>
-                            <button class="btn btn-outline btn-sm btn-icon" data-edit="${p._id}"><i class="fas fa-edit"></i></button>
-                            <button class="btn btn-danger btn-sm btn-icon" data-del="${p._id}"><i class="fas fa-trash-alt"></i></button>
+                            <button class="btn btn-outline btn-sm btn-icon" data-ver="${p._id}" title="Ver"><i class="fas fa-eye"></i></button>
+                            <button class="btn btn-outline btn-sm btn-icon" data-edit="${p._id}" title="Editar"><i class="fas fa-edit"></i></button>
+                            ${canDel ? `<button class="btn btn-danger btn-sm btn-icon" data-del="${p._id}" title="Eliminar"><i class="fas fa-trash-alt"></i></button>` : ''}
                         </td>
                     </tr>`).join('') : `<tr><td colspan="8" style="text-align:center;padding:30px;color:var(--text-3);">No hay personal registrado</td></tr>`}
                 </tbody>
@@ -1439,12 +1522,12 @@
         mc.querySelectorAll('[data-ver]').forEach(b => b.addEventListener('click', () => navigate('personal-ver', b.dataset.ver)));
         mc.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => navigate('personal-editar', b.dataset.edit)));
         mc.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => {
-            if (!confirm('¿Eliminar este personal?')) return;
-            const d = loadData();
-            d.personal_mina = d.personal_mina.filter(x => x._id !== b.dataset.del);
-            saveData(d);
-            showFlash('Personal eliminado correctamente.');
-            renderApp();
+            showConfirm('Eliminar personal', '¿Seguro que deseas eliminar a este trabajador del registro?', () => {
+                const d = loadData();
+                d.personal_mina = d.personal_mina.filter(x => x._id !== b.dataset.del);
+                if (saveData(d)) showFlash('Personal eliminado correctamente.');
+                renderApp();
+            });
         }));
     }
 
@@ -1481,8 +1564,13 @@
                     <div class="fg"><label>Área</label><select id="pArea" class="fc"><option value="">Seleccionar...</option>${areas.map(a => `<option value="${a}" ${p?.area === a ? 'selected' : ''}>${a}</option>`).join('')}</select></div>
                     <div class="fg"><label>Especialidad</label><input type="text" id="pEsp" class="fc" value="${u(p?.especialidad || '')}"></div>
                     <div class="fg"><label>Turno</label><select id="pTur" class="fc"><option value="">Seleccionar...</option>${turnos.map(t => `<option value="${t}" ${p?.turno_asignado === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+                    <div class="fg"><label>Supervisor</label><input type="text" id="pSup" class="fc" value="${u(p?.supervisor || '')}" placeholder="Jefe / Supervisor directo"></div>
+                    <div class="fg"><label>Género</label><select id="pGen" class="fc"><option value="">Seleccionar...</option>${['Masculino','Femenino','Otro'].map(g => `<option value="${g}" ${p?.datos_personales?.genero === g ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
+                    <div class="fg"><label>Fecha de nacimiento</label><input type="date" id="pNac" class="fc" value="${u(p?.datos_personales?.fecha_nacimiento || '')}"></div>
+                    <div class="fg"><label>Nacionalidad</label><input type="text" id="pNacPais" class="fc" value="${u(p?.datos_personales?.nacionalidad || 'Peruana')}"></div>
                     <div class="fg"><label>Teléfono</label><input type="text" id="pTel" class="fc" value="${u(p?.contacto?.telefono || '')}"></div>
                     <div class="fg"><label>Email</label><input type="email" id="pEmail" class="fc" value="${u(p?.contacto?.email || '')}"></div>
+                    <div class="fg span2"><label>Dirección</label><input type="text" id="pDir" class="fc" value="${u(p?.contacto?.direccion || '')}" placeholder="Domicilio / Campamento..."></div>
                     <div class="fg"><label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="pAct" ${(p ? p.activo : true) ? 'checked' : ''}> Activo</label></div>
                 </div></div></div>
                 <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;">
@@ -1526,19 +1614,31 @@
         document.getElementById('formPersonal').addEventListener('submit', e => {
             e.preventDefault();
             const d = loadData();
+            const dniVal = document.getElementById('pDni').value.trim();
+            const dupDni = d.personal_mina.some(x => x.dni === dniVal && x._id !== p?._id);
+            if (dupDni) {
+                showFlash(`Ya existe un trabajador registrado con el DNI ${dniVal}.`, 'error');
+                renderApp();
+                return;
+            }
             const obj = {
                 _id: p ? p._id : genId('p'),
-                dni: document.getElementById('pDni').value.trim(),
+                dni: dniVal,
                 nombre: document.getElementById('pNom').value.trim(),
                 cargo: document.getElementById('pCar').value,
                 area: document.getElementById('pArea').value,
                 especialidad: document.getElementById('pEsp').value.trim(),
                 turno_asignado: document.getElementById('pTur').value,
-                supervisor: p?.supervisor || 'Carlos Mendoza',
+                supervisor: document.getElementById('pSup').value.trim() || 'Por asignar',
                 foto: currentFoto,
                 token_qr: p?.token_qr || ('tok_' + Date.now().toString(36)),
-                contacto: { telefono: document.getElementById('pTel').value.trim(), email: document.getElementById('pEmail').value.trim(), direccion: p?.contacto?.direccion || '' },
-                datos_personales: p?.datos_personales || { nacionalidad: 'Peruana' },
+                contacto: { telefono: document.getElementById('pTel').value.trim(), email: document.getElementById('pEmail').value.trim(), direccion: document.getElementById('pDir').value.trim() },
+                datos_personales: {
+                    ...(p?.datos_personales || {}),
+                    genero: document.getElementById('pGen').value,
+                    fecha_nacimiento: document.getElementById('pNac').value,
+                    nacionalidad: document.getElementById('pNacPais').value.trim() || 'Peruana'
+                },
                 fechas_contrato: p?.fechas_contrato || { ingreso: new Date().toISOString().slice(0, 10) },
                 activo: document.getElementById('pAct').checked
             };
@@ -1575,10 +1675,10 @@
             </div>
             <div class="two-col-grid">
                 <div class="card"><div class="card-hd"><span class="card-title">Datos Personales</span></div><div class="card-body">
-                    ${[['Nombre', p.nombre], ['DNI', p.dni], ['Género', p.datos_personales?.genero || '—'], ['Nacionalidad', p.datos_personales?.nacionalidad || 'Peruana']].map(([l, v]) => `<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border-light);"><span style="color:var(--text-3);">${l}</span><strong>${u(v)}</strong></div>`).join('')}
+                    ${[['Nombre', p.nombre], ['DNI', p.dni], ['Género', p.datos_personales?.genero || '—'], ['Nacimiento', formatDateOnly(p.datos_personales?.fecha_nacimiento)], ['Nacionalidad', p.datos_personales?.nacionalidad || 'Peruana']].map(([l, v]) => `<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border-light);"><span style="color:var(--text-3);">${l}</span><strong>${u(v)}</strong></div>`).join('')}
                 </div></div>
                 <div class="card"><div class="card-hd"><span class="card-title">Datos Laborales y Contacto</span></div><div class="card-body">
-                    ${[['Cargo', p.cargo], ['Área', p.area], ['Turno', p.turno_asignado], ['Teléfono', p.contacto?.telefono || '—'], ['Email', p.contacto?.email || '—']].map(([l, v]) => `<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border-light);"><span style="color:var(--text-3);">${l}</span><strong>${u(v)}</strong></div>`).join('')}
+                    ${[['Cargo', p.cargo], ['Área', p.area || '—'], ['Turno', p.turno_asignado || '—'], ['Supervisor', p.supervisor || '—'], ['Teléfono', p.contacto?.telefono || '—'], ['Email', p.contacto?.email || '—'], ['Dirección', p.contacto?.direccion || '—']].map(([l, v]) => `<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border-light);gap:12px;"><span style="color:var(--text-3);">${l}</span><strong style="text-align:right;">${u(v)}</strong></div>`).join('')}
                 </div></div>
             </div>
         `;
@@ -1599,7 +1699,7 @@
                 <p>Escanea para ver los reportes de ${u(p.nombre)}</p>
             </div></div>
             <div class="card"><div class="card-body qr-container">
-                <div class="avatar">${u(p.nombre.charAt(0).toUpperCase())}</div>
+                <div class="avatar">${p.foto ? `<img src="${personalFotoSrc(p.foto)}" alt="${u(p.nombre)}">` : u(p.nombre.charAt(0).toUpperCase())}</div>
                 <div class="name">${u(p.nombre)}</div>
                 <div class="cargo">${u(p.cargo)} · ${u(p.area)}</div>
                 <div class="qr-box"><img src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(qrUrl)}" alt="QR Code"></div>
@@ -1738,9 +1838,12 @@
                 <thead><tr><th>Fecha</th><th>Turno</th><th>Supervisor</th><th>Área</th><th>Prioridad</th><th>Estado</th><th>Acción</th></tr></thead>
                 <tbody>${resultados.length ? resultados.map(r => `<tr>
                     <td>${formatDateOnly(r.fecha)}</td><td>${u(r.turno)}</td><td><strong>${u(r.supervisor)}</strong></td><td>${u(r.area)}</td>
-                    <td><span class="bdg ${r.prioridad === 'Crítica' ? 'bdg-red' : r.prioridad === 'Alta' ? 'bdg-orange' : 'bdg-yellow'}">${u(r.prioridad)}</span></td>
-                    <td><span class="bdg ${r.estado === 'Completado' ? 'bdg-green' : 'bdg-yellow'}">${u(r.estado)}</span></td>
-                    <td><button class="btn btn-outline btn-sm btn-icon" data-ver="${r._id}"><i class="fas fa-eye"></i></button></td>
+                    <td><span class="bdg ${prioridadBadgeClass(r.prioridad)}">${u(r.prioridad || 'Media')}</span></td>
+                    <td><span class="bdg ${estadoBadgeClass(r.estado)}">${u(r.estado || 'Pendiente')}</span></td>
+                    <td style="display:flex;gap:5px;">
+                        <button class="btn btn-outline btn-sm btn-icon" data-ver="${r._id}" title="Ver"><i class="fas fa-eye"></i></button>
+                        <button class="btn btn-outline btn-sm btn-icon" data-edit-rep="${r._id}" title="Editar"><i class="fas fa-edit"></i></button>
+                    </td>
                 </tr>`).join('') : `<tr><td colspan="7" style="text-align:center;padding:30px;color:var(--text-3);">No hay resultados</td></tr>`}</tbody>
             </table></div></div>
         `;
@@ -1880,14 +1983,25 @@
         });
 
         if (window.Chart) {
+            const isDark = getTheme() === 'dark';
+            const tickColor = isDark ? '#94a3b8' : '#475569';
+            const gridColor = isDark ? 'rgba(148, 163, 184, 0.14)' : 'rgba(15, 23, 42, 0.06)';
+            const legendColor = isDark ? '#e2e8f0' : '#334155';
             const repAnio = groupCount(reportes, r => (r.fecha || '').slice(0, 4)).sort((a, b) => a[0].localeCompare(b[0]));
             const mkBar = (id, labels, data, color) => state.charts.push(new Chart(document.getElementById(id), {
                 type: 'bar', data: { labels, datasets: [{ data, backgroundColor: color, borderRadius: 6 }] },
-                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } } }
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { ticks: { color: tickColor }, grid: { display: false } },
+                        y: { beginAtZero: true, ticks: { stepSize: 1, color: tickColor }, grid: { color: gridColor } }
+                    }
+                }
             }));
             const mkPie = (id, labels, data, colors) => state.charts.push(new Chart(document.getElementById(id), {
-                type: 'pie', data: { labels, datasets: [{ data, backgroundColor: colors }] },
-                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
+                type: 'pie', data: { labels, datasets: [{ data, backgroundColor: colors, borderColor: isDark ? '#111827' : '#ffffff', borderWidth: 2 }] },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { color: legendColor, padding: 12 } } } }
             }));
             mkBar('cDia', diasNom, diaCounts, 'rgba(124,58,237,0.75)');
             mkBar('cHora', Array.from({ length: 24 }, (_, i) => i + 'h'), horaCounts, 'rgba(220,38,38,0.65)');
@@ -1901,7 +2015,7 @@
     // ========================================================
     // 7. EMPLEADOS (SOLO ADMIN)
     // ========================================================
-    function renderEmpleados(mc, db) {
+    function renderEmpleados(mc, db, user) {
         mc.innerHTML += `
             <div class="ph">
                 <div><h1>${uiIcon('empleados')} Empleados</h1><p>Usuarios del sistema</p></div>
@@ -1982,41 +2096,52 @@
         }));
 
         mc.querySelectorAll('[data-tog]').forEach(b => b.addEventListener('click', () => {
+            if (user && b.dataset.tog === user._id) {
+                showFlash('No puedes desactivar tu propia cuenta en sesión.', 'error');
+                renderApp();
+                return;
+            }
             const d = loadData();
             const emp = d.empleados.find(x => x._id === b.dataset.tog);
             if (emp) emp.activo = !emp.activo;
-            saveData(d);
-            showFlash('Estado actualizado.');
+            if (saveData(d)) showFlash('Estado actualizado.');
             renderApp();
         }));
         document.getElementById('formEmp').addEventListener('submit', e => {
             e.preventDefault();
             const d = loadData();
             const editEmpId = document.getElementById('eId').value;
+            const usuVal = document.getElementById('eUsu').value.trim();
             const pas = document.getElementById('ePas').value.trim();
+            const dupUsu = d.empleados.some(x => x.usuario.toLowerCase() === usuVal.toLowerCase() && x._id !== editEmpId);
+            if (dupUsu) {
+                closeModal('mEmp');
+                showFlash(`El usuario "${usuVal}" ya existe.`, 'error');
+                renderApp();
+                return;
+            }
             if (editEmpId) {
                 const emp = d.empleados.find(x => x._id === editEmpId);
                 if (emp) {
                     emp.nombre = document.getElementById('eNom').value.trim();
-                    emp.usuario = document.getElementById('eUsu').value.trim();
+                    emp.usuario = usuVal;
                     if (pas) emp.password = pas;
                     emp.rol = document.getElementById('eRol').value;
                     emp.contacto = { email: document.getElementById('eMail').value.trim(), telefono: document.getElementById('eTel').value.trim() };
                 }
-                showFlash('Empleado actualizado correctamente.');
+                if (saveData(d)) showFlash('Empleado actualizado correctamente.');
             } else {
                 d.empleados.push({
                     _id: genId('e'),
                     nombre: document.getElementById('eNom').value.trim(),
-                    usuario: document.getElementById('eUsu').value.trim(),
+                    usuario: usuVal,
                     password: pas,
                     rol: document.getElementById('eRol').value,
                     activo: true,
                     contacto: { email: document.getElementById('eMail').value.trim(), telefono: document.getElementById('eTel').value.trim() }
                 });
-                showFlash('Empleado registrado correctamente.');
+                if (saveData(d)) showFlash('Empleado registrado correctamente.');
             }
-            saveData(d);
             closeModal('mEmp');
             renderApp();
         });
@@ -2029,12 +2154,15 @@
         document.body.className = '';
         const db = loadData();
         const t = db.personal_mina.find(p => p.token_qr === token);
+        const goLogin = () => { window.location.hash = ''; renderApp(); };
         if (!t) {
-            document.getElementById('app').innerHTML = `<div class="trab-wrap"><div class="card"><div class="card-body"><h2>${uiIcon('cross')} Acceso denegado</h2><p>Token QR no válido.</p><br><a href="#" class="btn btn-primary">Ir al Login</a></div></div></div>`;
+            document.getElementById('app').innerHTML = `<div class="trab-wrap"><div class="card"><div class="card-body"><h2>${uiIcon('cross')} Acceso denegado</h2><p>Token QR no válido.</p><br><button type="button" id="btnQrLogin" class="btn btn-primary">Ir al Login</button></div></div></div>`;
+            document.getElementById('btnQrLogin')?.addEventListener('click', goLogin);
             return;
         }
-        const reps = db.reportes_guardia.filter(r => (r.personal || []).some(p => p.nombre === t.nombre)).sort((a, b) => b.fecha.localeCompare(a.fecha));
-        const incs = reps.reduce((s, r) => s + (r.personal || []).filter(p => p.nombre === t.nombre && p.incidencias && p.incidencias !== 'Ninguna').length, 0);
+        const matchWorker = p => p.personal_id === t._id || p.nombre === t.nombre;
+        const reps = db.reportes_guardia.filter(r => (r.personal || []).some(matchWorker)).sort((a, b) => b.fecha.localeCompare(a.fecha));
+        const incs = reps.reduce((s, r) => s + (r.personal || []).filter(p => matchWorker(p) && p.incidencias && p.incidencias !== 'Ninguna').length, 0);
 
         document.getElementById('app').innerHTML = `
             <div class="trab-wrap">
@@ -2042,9 +2170,9 @@
                     ${t.foto ? `<img src="${personalFotoSrc(t.foto)}" class="foto">` : `<div class="avatar">${u(t.nombre.charAt(0))}</div>`}
                     <div>
                         <h1 style="font-size:22px;">${u(t.nombre)}</h1>
-                        <p style="opacity:.75;font-size:14px;">${u(t.cargo)} · ${u(t.area)}</p>
+                        <p style="opacity:.75;font-size:14px;">${u(t.cargo)} · ${u(t.area || 'Mina San Rafael')}</p>
                     </div>
-                    <div style="margin-left:auto;"><a href="#" class="btn btn-outline" style="color:white;border-color:rgba(255,255,255,.3);">Iniciar sesión</a></div>
+                    <div style="margin-left:auto;"><button type="button" id="btnQrLogin" class="btn btn-outline" style="color:white;border-color:rgba(255,255,255,.3);">Iniciar sesión</button></div>
                 </div>
                 <div class="dash-grid">
                     <div class="dash-card blue"><div class="number">${reps.length}</div><div class="label">Total Reportes</div></div>
@@ -2052,10 +2180,14 @@
                     <div class="dash-card green"><div class="number">${reps[0] ? formatDateOnly(reps[0].fecha) : '—'}</div><div class="label">Último Reporte</div></div>
                 </div>
                 <div class="card"><div class="card-hd"><span class="card-title">Todos mis Reportes</span></div><div class="card-body">
-                    ${reps.length ? reps.map(r => `<div class="report-item"><div class="dot ${r.prioridad === 'Crítica' ? 'rojo' : 'amarillo'}"></div><div class="content"><div class="title">${formatDateOnly(r.fecha)} · ${u(r.turno)}</div><div class="meta">${u(r.supervisor)} · ${u(r.descripcion.slice(0, 80))}...</div></div><span class="bdg bdg-green">${u(r.estado)}</span></div>`).join('') : '<p style="color:var(--text-3);">Sin reportes aún.</p>'}
+                    ${reps.length ? reps.map(r => {
+                        const dot = r.prioridad === 'Crítica' ? 'rojo' : r.prioridad === 'Alta' ? 'naranja' : r.prioridad === 'Baja' ? 'verde' : 'amarillo';
+                        return `<div class="report-item"><div class="dot ${dot}"></div><div class="content"><div class="title">${formatDateOnly(r.fecha)} · ${u(r.turno)}</div><div class="meta">${u(r.supervisor)} · ${u((r.descripcion || '').slice(0, 80))}...</div></div><span class="bdg ${estadoBadgeClass(r.estado)}">${u(r.estado || 'Pendiente')}</span></div>`;
+                    }).join('') : '<p style="color:var(--text-3);">Sin reportes aún.</p>'}
                 </div></div>
             </div>
         `;
+        document.getElementById('btnQrLogin')?.addEventListener('click', goLogin);
     }
 
     renderApp();
