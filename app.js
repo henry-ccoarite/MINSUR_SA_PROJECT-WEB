@@ -292,6 +292,8 @@
         paramId: null,
         flash: null,
         charts: [],
+        mineMap: null,
+        mineOrbitFrame: null,
         filtrosReportes: {},
         filtrosPersonal: {},
         filtrosIncidencias: {},
@@ -307,6 +309,17 @@
         state.charts = [];
     }
 
+    function destroyMineMap() {
+        if (state.mineOrbitFrame) {
+            cancelAnimationFrame(state.mineOrbitFrame);
+            state.mineOrbitFrame = null;
+        }
+        if (state.mineMap) {
+            try { state.mineMap.remove(); } catch (e) {}
+            state.mineMap = null;
+        }
+    }
+
     function navigate(view, paramId = null) {
         state.view = view;
         state.paramId = paramId;
@@ -319,6 +332,7 @@
     // ========================================================
     function renderApp() {
         destroyCharts();
+        destroyMineMap();
         const hash = window.location.hash || '';
         if (hash.startsWith('#trabajador=')) {
             const token = decodeURIComponent(hash.slice('#trabajador='.length));
@@ -757,7 +771,53 @@
         const areas = countMap(activos, p => p.area).slice(0, 4);
         const grav = countMap(reportes.flatMap(r => r.incidencias_generales || []), i => i.gravedad);
 
+        const gmapEmbedUrl = 'https://maps.google.com/maps?q=-14.2327,-70.3207&t=k&z=15&ie=UTF8&iwloc=&output=embed';
+        const gmapExtUrl = 'https://www.google.com/maps/@-14.2327,-70.3207,1800m/data=!3m1!1e3';
+
         mc.innerHTML += `
+            <section class="mine-hero-card no-print" id="mineHeroCard" aria-label="Presentación 3D de la Unidad Minera San Rafael">
+                <div class="mine-hero-top">
+                    <div class="mine-hero-id">
+                        <img src="./assets/img/logo3.png" alt="MINSUR S.A." class="mine-hero-logo">
+                        <div>
+                            <div class="mine-hero-eyebrow"><span class="mine-live-dot"></span> Presentación Satelital 3D Interactiva</div>
+                            <h2 class="mine-hero-title">Unidad Minera San Rafael — MINSUR S.A.</h2>
+                            <div class="mine-hero-sub">
+                                <span><i class="fas fa-map-marker-alt"></i> Antauta, Melgar · Puno, Perú</span>
+                                <span><i class="fas fa-mountain"></i> 4,500 – 5,000 m s. n. m.</span>
+                                <span><i class="fas fa-compass"></i> 14°13′58″S · 70°19′15″O</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mine-hero-toolbar">
+                        <div class="mine-mode-group" role="tablist" aria-label="Modo de mapa">
+                            <button type="button" class="mine-tool-btn active" id="btnMode3D"><i class="fas fa-cube"></i> 3D Satélite</button>
+                            <button type="button" class="mine-tool-btn" id="btnModeGmap"><i class="fas fa-map-marked-alt"></i> Google Maps</button>
+                        </div>
+                        <button type="button" class="mine-tool-btn ghost" id="btnMineOrbit" title="Activar/pausar recorrido 3D automático"><i class="fas fa-play"></i> <span>Recorrido 3D</span></button>
+                        <button type="button" class="mine-tool-btn ghost" id="btnMineLabels" title="Mostrar u ocultar etiquetas y límites"><i class="fas fa-tags"></i></button>
+                        <button type="button" class="mine-tool-btn ghost" id="btnMineFullscreen" title="Pantalla completa"><i class="fas fa-expand"></i></button>
+                        <a href="${gmapExtUrl}" target="_blank" rel="noopener" class="mine-tool-btn ghost" title="Abrir en Google Maps"><i class="fas fa-external-link-alt"></i></a>
+                    </div>
+                </div>
+                <div class="mine-map-stage">
+                    <div id="sanRafaelMap" class="mine-map-canvas"></div>
+                    <iframe id="sanRafaelGmap" class="mine-gmap-frame" style="display:none;" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen title="Google Maps Mina San Rafael"></iframe>
+                    <div class="mine-coords-float" id="mineCoordsFloat">
+                        <strong>Mina San Rafael · Zona 19S</strong>
+                        <span id="mineZoomReadout">Altitud terreno 3D · Inclinación 62°</span>
+                    </div>
+                    <div class="mine-hud-bottom" id="mineHudBottom">
+                        <div class="mine-presets">
+                            <button type="button" class="mine-poi-btn" data-cam="mina"><i class="fas fa-hard-hat"></i> Mina Principal</button>
+                            <button type="button" class="mine-poi-btn" data-cam="panoramica"><i class="fas fa-mountain"></i> Vista Panorámica</button>
+                            <button type="button" class="mine-poi-btn" data-cam="cercana"><i class="fas fa-search-plus"></i> Acercamiento</button>
+                            <button type="button" class="mine-poi-btn" data-cam="cenital"><i class="fas fa-layer-group"></i> Cenital 2D</button>
+                        </div>
+                        <div class="mine-gesture-hint"><i class="fas fa-mouse"></i> Arrastra: avanzar · Rueda: zoom · Clic derecho: rotar / inclinar 3D</div>
+                    </div>
+                </div>
+            </section>
             <div class="ph">
                 <div>
                     <h1>${uiIcon('pick')} Dashboard MINSUR</h1>
@@ -860,6 +920,230 @@
         mc.querySelectorAll('[data-go]').forEach(c => c.addEventListener('click', () => navigate(c.dataset.go)));
         document.getElementById('dashVerTodos')?.addEventListener('click', () => navigate('reportes'));
         mc.querySelectorAll('[data-ver-rep]').forEach(b => b.addEventListener('click', () => navigate('reporte-ver', b.dataset.verRep)));
+
+        initSanRafaelMap(gmapEmbedUrl);
+    }
+
+    function initSanRafaelMap(gmapEmbedUrl) {
+        const CENTER = [-70.3207, -14.2327];
+        const PRESETS = {
+            mina: { center: CENTER, zoom: 14.7, pitch: 62, bearing: -28 },
+            panoramica: { center: [-70.322, -14.236], zoom: 12.9, pitch: 68, bearing: 22 },
+            cercana: { center: [-70.3207, -14.2327], zoom: 16.0, pitch: 58, bearing: -52 },
+            cenital: { center: CENTER, zoom: 14.5, pitch: 0, bearing: 0 }
+        };
+
+        const mapEl = document.getElementById('sanRafaelMap');
+        const gmapEl = document.getElementById('sanRafaelGmap');
+        const hudEl = document.getElementById('mineHudBottom');
+        const coordsEl = document.getElementById('mineCoordsFloat');
+        const btn3D = document.getElementById('btnMode3D');
+        const btnGmap = document.getElementById('btnModeGmap');
+        const btnOrbit = document.getElementById('btnMineOrbit');
+        const btnLabels = document.getElementById('btnMineLabels');
+        const btnFs = document.getElementById('btnMineFullscreen');
+        const readout = document.getElementById('mineZoomReadout');
+        const heroCard = document.getElementById('mineHeroCard');
+        if (!mapEl || !gmapEl) return;
+
+        let labelsVisible = true;
+        let isOrbiting = false;
+        let mode = '3d';
+
+        const stopOrbit = () => {
+            isOrbiting = false;
+            if (state.mineOrbitFrame) {
+                cancelAnimationFrame(state.mineOrbitFrame);
+                state.mineOrbitFrame = null;
+            }
+            if (btnOrbit) {
+                btnOrbit.classList.remove('orbiting');
+                btnOrbit.innerHTML = '<i class="fas fa-play"></i> <span>Recorrido 3D</span>';
+            }
+        };
+
+        const setMode = next => {
+            mode = next;
+            if (next === 'gmap') {
+                stopOrbit();
+                if (!gmapEl.getAttribute('src')) gmapEl.setAttribute('src', gmapEmbedUrl);
+                mapEl.style.display = 'none';
+                gmapEl.style.display = 'block';
+                if (hudEl) hudEl.style.display = 'none';
+                if (coordsEl) coordsEl.style.display = 'none';
+                btn3D?.classList.remove('active');
+                btnGmap?.classList.add('active');
+                if (btnOrbit) btnOrbit.style.display = 'none';
+                if (btnLabels) btnLabels.style.display = 'none';
+            } else {
+                gmapEl.style.display = 'none';
+                mapEl.style.display = 'block';
+                if (hudEl) hudEl.style.display = 'flex';
+                if (coordsEl) coordsEl.style.display = 'flex';
+                btnGmap?.classList.remove('active');
+                btn3D?.classList.add('active');
+                if (btnOrbit) btnOrbit.style.display = 'inline-flex';
+                if (btnLabels) btnLabels.style.display = 'inline-flex';
+                if (state.mineMap) setTimeout(() => state.mineMap?.resize(), 80);
+            }
+        };
+
+        btn3D?.addEventListener('click', () => {
+            if (!window.maplibregl || !state.mineMap) { setMode('gmap'); return; }
+            setMode('3d');
+        });
+        btnGmap?.addEventListener('click', () => setMode('gmap'));
+
+        btnFs?.addEventListener('click', () => {
+            if (!heroCard) return;
+            if (!document.fullscreenElement) {
+                heroCard.requestFullscreen?.().catch(() => {});
+            } else {
+                document.exitFullscreen?.().catch(() => {});
+            }
+        });
+
+        if (!window.maplibregl) {
+            setMode('gmap');
+            return;
+        }
+
+        let map;
+        try {
+            map = new window.maplibregl.Map({
+                container: 'sanRafaelMap',
+                center: PRESETS.mina.center,
+                zoom: PRESETS.mina.zoom,
+                pitch: PRESETS.mina.pitch,
+                bearing: PRESETS.mina.bearing,
+                maxPitch: 80,
+                minZoom: 5,
+                maxZoom: 18,
+                antialias: true,
+                style: {
+                    version: 8,
+                    sources: {
+                        satellite: {
+                            type: 'raster',
+                            tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+                            tileSize: 256,
+                            maxzoom: 18,
+                            attribution: 'Satélite: Esri'
+                        },
+                        labels: {
+                            type: 'raster',
+                            tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'],
+                            tileSize: 256,
+                            maxzoom: 18
+                        },
+                        terrain: {
+                            type: 'raster-dem',
+                            tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+                            tileSize: 256,
+                            maxzoom: 15,
+                            encoding: 'terrarium'
+                        }
+                    },
+                    layers: [
+                        { id: 'satellite-layer', type: 'raster', source: 'satellite' },
+                        { id: 'labels-layer', type: 'raster', source: 'labels', paint: { 'raster-opacity': 0.9 } }
+                    ],
+                    terrain: { source: 'terrain', exaggeration: 1.55 }
+                }
+            });
+        } catch (e) {
+            setMode('gmap');
+            return;
+        }
+
+        state.mineMap = map;
+        map.addControl(new window.maplibregl.NavigationControl({ visualizePitch: true, showCompass: true, showZoom: true }), 'top-right');
+        map.addControl(new window.maplibregl.ScaleControl({ maxWidth: 110, unit: 'metric' }), 'bottom-right');
+
+        const updateReadout = () => {
+            if (!readout || !state.mineMap) return;
+            const z = map.getZoom().toFixed(1);
+            const p = Math.round(map.getPitch());
+            const b = Math.round(map.getBearing());
+            readout.textContent = `Zoom ${z} · Inclinación ${p}° · Rumbo ${b}°`;
+        };
+        map.on('move', updateReadout);
+        map.on('dragstart', stopOrbit);
+        map.on('wheel', stopOrbit);
+        map.on('touchstart', stopOrbit);
+
+        const mainMarkerEl = document.createElement('div');
+        mainMarkerEl.className = 'mine-marker';
+        mainMarkerEl.innerHTML = `<img src="./assets/img/logo3.png" alt="MINSUR"><span>Mina San Rafael</span>`;
+        new window.maplibregl.Marker({ element: mainMarkerEl, anchor: 'bottom' })
+            .setLngLat(CENTER)
+            .setPopup(new window.maplibregl.Popup({ className: 'mine-popup', offset: 18 }).setHTML(
+                '<h4>MINSUR S.A. — Mina San Rafael</h4><p>Operación minera subterránea de estaño.<br><strong>Ubicación:</strong> Antauta, Melgar, Puno.<br><strong>Altitud:</strong> 4,500 – 5,000 m s. n. m.</p>'
+            ))
+            .addTo(map);
+
+        const refPoints = [
+            { lngLat: [-70.3145, -14.2298], title: 'Zona Operaciones / Accesos', desc: 'Referencia del entorno operativo al noreste del punto central.' },
+            { lngLat: [-70.3285, -14.2368], title: 'Sector Cordillera Quenamari', desc: 'Relieve andino circundante en la Cordillera Oriental de Puno.' }
+        ];
+        refPoints.forEach(pt => {
+            const el = document.createElement('div');
+            el.className = 'mine-marker-sub';
+            el.title = pt.title;
+            new window.maplibregl.Marker({ element: el })
+                .setLngLat(pt.lngLat)
+                .setPopup(new window.maplibregl.Popup({ className: 'mine-popup', offset: 12 }).setHTML(`<h4>${pt.title}</h4><p>${pt.desc}</p>`))
+                .addTo(map);
+        });
+
+        map.on('load', () => {
+            if (typeof map.setSky === 'function') {
+                map.setSky({
+                    'sky-color': '#1d4ed8',
+                    'sky-horizon-blend': 0.55,
+                    'horizon-color': '#dbeafe',
+                    'horizon-fog-blend': 0.5,
+                    'fog-color': '#cbd5e1',
+                    'fog-ground-blend': 0.35
+                });
+            }
+            updateReadout();
+        });
+
+        document.querySelectorAll('.mine-poi-btn[data-cam]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                if (mode !== '3d') setMode('3d');
+                stopOrbit();
+                const cfg = PRESETS[btn.dataset.cam] || PRESETS.mina;
+                map.flyTo({ ...cfg, duration: 1800, essential: true });
+            });
+        });
+
+        btnLabels?.addEventListener('click', () => {
+            labelsVisible = !labelsVisible;
+            if (map.getLayer('labels-layer')) {
+                map.setLayoutProperty('labels-layer', 'visibility', labelsVisible ? 'visible' : 'none');
+            }
+            btnLabels.classList.toggle('active', !labelsVisible);
+        });
+
+        const stepOrbit = () => {
+            if (!isOrbiting || !state.mineMap) return;
+            map.setBearing((map.getBearing() + 0.18) % 360);
+            state.mineOrbitFrame = requestAnimationFrame(stepOrbit);
+        };
+        btnOrbit?.addEventListener('click', () => {
+            if (mode !== '3d') setMode('3d');
+            if (isOrbiting) {
+                stopOrbit();
+            } else {
+                isOrbiting = true;
+                btnOrbit.classList.add('orbiting');
+                btnOrbit.innerHTML = '<i class="fas fa-pause"></i> <span>Pausar</span>';
+                if (map.getPitch() < 45) map.easeTo({ pitch: 62, duration: 700 });
+                state.mineOrbitFrame = requestAnimationFrame(stepOrbit);
+            }
+        });
     }
 
     // ========================================================
